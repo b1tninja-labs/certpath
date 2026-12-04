@@ -1,0 +1,17 @@
+[package]
+name = "certpath"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A first-party Rust RFC 5280 section 6 certificate path validator: no I/O, no third-party dependency, built on berkit and x509read; the trust decision inputs (anchors, time, policy) are the caller's."
+license = "Apache-2.0"
+readme = "README.md"
+publish = false # remove once the name is confirmed free: python names.py --crates certpath
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

@@ -1,0 +1,67 @@
+# certpath sources: the specification spine
+
+Started 2026-12-04. Every RFC entry came through the `primarysource` tools (`rfc_info`, `rfc_outline`, `rfc_read`,
+`rfc_grep`, `rfc_errata`, `rfc_cite`). States:
+
+- **Read**: the text was read with `rfc_read`; the `cite:` label that `rfc_cite` (style `short`) returned is given.
+  `rfc_cite` returned only the label on 2026-12-04, with no span hash, so none is recorded.
+- **Outline**: `rfc_outline` listed the section; the text is unread. The row's implementer reads it first.
+- **Status**: `rfc_info` confirmed title, status and the obsoletes and updates graph, nothing more.
+- **Unverified**: no tool answered; named as an intended source only.
+
+Nothing here quotes a specification. Status was confirmed with `rfc_info` before any RFC was cited.
+`tests/docs_sync.rs` fails when an RFC named in the matrix has no entry here.
+
+## The path validation spine
+
+| Document | Used for | State |
+|---|---|---|
+| RFC 5280, Internet X.509 PKI Certificate and CRL Profile (2008-05, PROPOSED STANDARD, **current**) | Everything in section 6; extensions in 4.2; names in 7 | **Status:** obsoletes RFC 3280, 4325, 4630; **updated by RFC 10007, 6818, 8398 (obsolete), 8399 (obsolete), 9549, 9598, 9608, 9618, 9925.** `rfc_info` says 6 errata verified; `rfc_errata` lists 7 verified, 11 held, 6 rejected (the counts differ between the two tools). **Read:** §6.1 (cite: `RFC 5280 §6.1 "Basic Path Validation"`), §6.1.1 (`RFC 5280 §6.1.1 "Inputs"`), §6.1.2 (`RFC 5280 §6.1.2 "Initialization"`), §6.1.3 (`RFC 5280 §6.1.3 "Basic Certificate Processing"`), §6.1.4 (`RFC 5280 §6.1.4 "Preparation for Certificate i+1"`), §6.1.5 (`RFC 5280 §6.1.5 "Wrap-Up Procedure"`), §6.2 (`RFC 5280 §6.2 "Using the Path Validation Algorithm"`), §4.2 (`RFC 5280 §4.2 "Certificate Extensions"`, which also returned 4.2.1.1 to 4.2.1.3 text), §4.2.1.5 (`RFC 5280 §4.2.1.5 "Policy Mappings"`), §4.2.1.6 (`RFC 5280 §4.2.1.6 "Subject Alternative Name"`), §4.2.1.9 (`RFC 5280 §4.2.1.9 "Basic Constraints"`), §4.2.1.10 (`RFC 5280 §4.2.1.10 "Name Constraints"`), §4.2.1.11 (`RFC 5280 §4.2.1.11 "Policy Constraints"`), §4.2.1.12 (`RFC 5280 §4.2.1.12 "Extended Key Usage"`), §4.2.1.14 (`RFC 5280 §4.2.1.14 "Inhibit anyPolicy"`), §4.1.2.5 (`RFC 5280 §4.1.2.5 "Validity"`), §7.1, §7.2, §7.3, §7.5 (`rfc_read`; cite labels not separately requested: `RFC 5280 §7.1 "Internationalized Names in Distinguished Names"`, `§7.2 "Internationalized Domain Names in GeneralName"`, `§7.3 "Internationalized Domain Names in Distinguished Names"`, `§7.5 "Internationalized Electronic Mail Addresses"`), Appendix C introduction and C.1 description. **Errata read:** on §6.1: 5938 (editorial wording of the primary goal), 9259 (6.1.5 (f) lacks a failure outcome); on §7.1: 7658 (editorial link); on §4.2: 3579 (editorial), 5802 and 6414 (technical, on the serverAuth and clientAuth key usage comments). **Outline only:** §3.2, §4.1.1 to §4.1.2.4, §4.1.2.6, §4.2.1.4, §4.2.1.7, §4.2.1.13, §5, §6.3, §7.4, Appendix A, B. **Not read:** 4.2.1.3 after paragraph 11 |
+| RFC 9618, Updates to X.509 Policy Validation (2024-08, PROPOSED STANDARD, current) | The valid_policy_graph replacing the tree | **Status:** updates RFC 5280; 0 verified errata (1 on file, not read). **Read:** §5 (cite: `RFC 9618 §5 "Updates to RFC 5280"`, subsections 5.1 to 5.6). **Outline only:** §3, §4, §6, §7 |
+| RFC 9608, No Revocation Available for X.509 Public Key Certificates (2024-06, current) | Skipping 6.1.3 (a)(3) | **Status:** updates RFC 5280. **Read:** §4 (cite: `RFC 9608 §4 "Certification Path Validation"`). Not read: the noRevAvail OID (§3, §5) |
+| RFC 6818, Updates to the X.509 PKI Certificate and CRL Profile (2013-01, current) | Anchor information (6.2), self-issued scope | **Status:** updates RFC 5280. **Read:** §2 (`RFC 6818 §2`), §4 (`RFC 6818 §4`). **Outline only:** §3 (4.2.1.4 policy qualifiers), §5 (7.3 IDN labels) |
+| RFC 9549, Internationalization Updates to RFC 5280 (2024-03, current) | DNS names, email, IDN labels, name constraints | **Status:** updates RFC 5280, obsoletes RFC 8399; 1 erratum on file, none verified. **Read:** §2.2 (cite: `RFC 9549 §2.2 "Update in Name Constraints (Section 4.2.1.10)"`), §2.3, §2.4, §2.5 |
+| RFC 9925, Unsigned X.509 Certificates (2026-02, current) | id-alg-unsigned in a path | **Status:** updates RFC 5280. **Read:** §4 (cite: `RFC 9925 §4 "Consuming Unsigned Certificates"`) |
+| RFC 9598, Internationalized Email Addresses in X.509 Certificates (2024-05, current) | SmtpUTF8Mailbox | **Status:** updates RFC 5280, obsoletes RFC 8398. **Not read** |
+| RFC 10007, Clarification to Processing Key Usage Values During CRL Validation (2026-06, current) | CRL validation only: not built | **Status:** updates RFC 5280 (section 6.3). Not read |
+| RFC 8398 (2018-05) and RFC 8399 (2018-05) | none | **Status: OBSOLETE**, by RFC 9598 and RFC 9549. Not read; never cite |
+| RFC 4518, LDAP: Internationalized String Preparation (2006-06, PROPOSED STANDARD, current) | DN attribute comparison | **Status;** 5 verified errata. **Outline:** §2.1 Transcode, §2.2 Map, §2.3 Normalize, §2.4 Prohibit, §2.5 Check bidi, §2.6 and §2.6.1 Insignificant Character and Space Handling, appendices A and B. **Not read** |
+| RFC 3454, Preparation of Internationalized Strings (2003-01, PROPOSED STANDARD, **OBSOLETE**) | Tables named by RFC 5280 §7.1 | **Status:** obsoleted by RFC 7564, whose successor is RFC 8264. Not read. Named only because RFC 5280 and RFC 4518 still cite it |
+| RFC 9525, Service Identity in TLS (2023-11, PROPOSED STANDARD, current) | Hostname verification | **Status:** obsoletes RFC 6125; 1 erratum on file, none verified. **Read:** §2 paragraphs 9 to 12 (`rfc_read` of `RFC9525§2¶9`; cite label `RFC 9525 §2 "Identifying Application Services"`), §4.1 (`RFC 9525 §4.1 "Rules"`), §6 with 6.1 to 6.6 (`RFC 9525 §6 "Verifying Service Identity"`). **Outline only:** §7, Appendix A |
+
+## Referenced by rows, status only
+
+| Document | Used for | State |
+|---|---|---|
+| RFC 3986, URI Generic Syntax (2005-01, INTERNET STANDARD STD 66, current) | Host of a URI name constraint | **Status:** updated by RFC 7320 and RFC 8820; 2 errata verified. Not read |
+| RFC 4985, SAN for Expression of Service Name (2007-08, PROPOSED STANDARD, current) | SRVName otherName for SRV-ID | **Status;** 1 erratum verified. Not read |
+| RFC 5914, Trust Anchor Format (2010-06, PROPOSED STANDARD, current) | Anchor-embedded constraints (RFC 6818 section 4 points to it) | **Status;** 1 erratum verified. Not read |
+| RFC 5937, Using Trust Anchor Constraints during Certification Path Processing (2010-08, INFORMATIONAL, current) | How anchor constraints initialise the inputs | **Status.** Not read |
+| RFC 6960, OCSP (2013-06, PROPOSED STANDARD, current) | The ocsp-nocheck extension named by RFC 9608 section 4 | **Status:** updated by RFC 8954 and RFC 9654; 6 errata verified. Not read |
+
+## Row identity and the spine test
+
+| Document | Used for | State |
+|---|---|---|
+| RFC 3174, US Secure Hash Algorithm 1 (SHA1) (2001-09, INFORMATIONAL, current) | The std-only SHA-1 in `tests/roadmap_rows.rs` | **Status:** updated by RFC 4634 and RFC 6234; 2 errata verified (none on the sections read). **Read:** §4 (`RFC 3174 §4 "Message Padding"`), §5 (`RFC 3174 §5 "Functions and Constants Used"`), §6 (`RFC 3174 §6 "Computing the Message Digest"`), §3 paragraphs 12 and 13 by `rfc_grep` (circular left shift), the §7.3 test patterns and results by `rfc_read` of lines 1018 to 1060 |
+| RFC 6234, US Secure Hash Algorithms (2011-05, INFORMATIONAL, current) | status of RFC 3174 | **Status:** obsoletes RFC 4634, updates RFC 3174. Not read |
+
+## Not RFCs
+
+| Source | Used for | State |
+|---|---|---|
+| NIST PKITS (CSRC "PKI Testing", X.509 Path Validation Test Suite) | Path validation corpus | **Web, not through a NIST tool.** `nist_search` errored (corpus index schema 1, tool reads 2). The CSRC page and a search snippet state: developed by NIST with BAE Systems and NSA; covers X.509 and RFC 3280; public domain US Government work; versions 1.0.1 (2011-04-14) and a 1.07 label on one page. `pkix`'s record (`D:/code/pkix/docs/rfc-map.md`) holds the 1.0.1 archive sizes and hashes and the 247-case result, copied in `docs/notes/conformance.md` and not re-measured |
+| x509-limbo, github.com/C2SP/x509-limbo | Path validation corpus | **Web (summarising fetch of the README).** Apache-2.0, `limbo.json` with `limbo-schema.json`, "work in progress". Schema, count and expected-result encoding **unread** |
+| C2SP Wycheproof | Signature vectors for the adapter | Not fetched here; `tlskit`'s survey and note describe it (`D:/code/tlskit/docs/notes/c2sp-survey.md`, `wycheproof.md`, read-only). No path vectors, per that survey (unverified here) |
+| ITU-T X.690 (DER), X.509 | The DER and the certificate type behind RFC 5280 | Not read here. DER belongs to `berkit` (its AGENTS.md cites X.690 clauses); `rfc_info`-style status of X.509 not checked |
+| `D:/code/berkit/crates/x509read` and `berkit` sources | The reader's public interface | Read-only source reading (lib.rs and `cert.rs` public items); `x509read` is uncommitted and another agent's |
+| `D:/code/tlskit/src/sigverify.rs` | The signature helper's public interface | Read-only source reading (public items and `classify`) |
+| `D:/code/pkix/ROADMAP.md`, `docs/plan.md`, `docs/rfc-map.md` | How the Python sibling structures the same scope | Read-only; headings and first rows |
+
+## Tool findings
+
+- `nist_search` and the `nist_*` corpus were unusable on 2026-12-04 (index schema mismatch); no NIST document was read through
+  them.
+- `rfc_cite` with style `short` returns the label only.
+- `rfc_info` and `rfc_errata` disagree on the count of verified errata for RFC 5280 (6 against 7); the per-erratum text
+  comes from `rfc_errata`.

@@ -5,7 +5,11 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  CARGO_TERM_COLOR: always
 jobs:
+  # The gates in AGENTS.md. No sibling checkout is needed while the crate has no dependency; once the path
+  # dependencies are declared (ROADMAP D1) every job needs the siblings checked out beside this repository.
   check:
     runs-on: ubuntu-latest
     steps:
@@ -19,9 +23,24 @@ jobs:
       - run: cargo doc --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+      - run: cargo build
+  # The library must build for a target with no operating system, so an accidental `std` use fails here.
+  no_std:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabi, x86_64-unknown-none
+      - name: no std path in src
+        run: "! grep -rnE '(^|[^a-z_])std::|extern crate std|use std' src"
+      - run: cargo build --lib --target thumbv7em-none-eabi
+      - run: cargo build --lib --target x86_64-unknown-none
+  # The declared minimum supported Rust version (no let-chains and nothing newer than 1.85).
   msrv:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.85
+      - run: cargo build
       - run: cargo test

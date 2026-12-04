@@ -1,8 +1,53 @@
 # Crate layout
 
-A single crate: `Cargo.toml`, `src/lib.rs`, `tests/`.
+A single crate: `Cargo.toml`, `src/lib.rs`, `tests/`, `docs/`. Today `src/` holds only `lib.rs` with `name()`.
 
-- Library code lives under `src/`; keep `lib.rs` to module declarations and re-exports.
-- Integration tests live in `tests/` and use only the public API. Unit tests sit beside the code in
-  `#[cfg(test)]` modules.
+- Library code lives under `src/`, one flat module per file. `lib.rs` holds the crate documentation, the module
+  declarations and the re-exports; the crate is `#![no_std]` with `extern crate alloc`.
+- Integration tests live in `tests/`, one file per module with the same name, and use only the public API. Unit tests
+  sit beside the code in `#[cfg(test)]` modules (which may use `std`).
 - Lints are configured in the manifest (`[lints]`), not with `#![...]` attributes scattered in files.
+- `ROADMAP.md` is the obligation matrix, `docs/sources.md` the specification spine, `docs/notes/<area>.md` the
+  per-area reading record.
+- Dependencies: none today. Planned: path dependencies on `berkit`, `x509read` and (adapter only) `tlskit`
+  (`ROADMAP.md` D1, `docs/notes/dependencies.md`).
+
+## Planned modules
+
+Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Add a module by
+creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and flipping its rows in the same change.
+
+| Module | Role | Milestone |
+|---|---|---|
+| `reader` | certificate view over `x509read`, extension lookup and decoders | M1 |
+| `oids` | the extension and algorithm OIDs the algorithm consults | M1 |
+| `inputs`, `anchor` | the section 6.1.1 inputs, trust anchors, the 6.1.2 state | M2 |
+| `names` | DN, dNSName, rfc822Name, URI host and IP comparison | M3 |
+| `validity`, `sig`, `chain`, `revocation` | 6.1.3 (a) and the key and issuer handoff | M4 |
+| `basic`, `usage` | CA constraints, path length, key usage, opt-in purpose | M5 |
+| `nameconstraints` | 4.2.1.10 with 6.1.3 (b), (c) and 6.1.4 (g) | M6 |
+| `policy` | the RFC 9618 valid_policy_graph and the policy steps | M7 |
+| `critical`, `result` | critical extensions, typed errors, outputs, the entry point | M8 |
+| `hostname` | RFC 9525 section 6 | M9 |
+| `conformance`, `robustness`, `build` | corpora, sweeps, bounds, dependency checks (tests only) | M10, M1 |
+
+The test files `roadmap_rows`, `nostd` and `docs_sync` are live spine tests; `smoke` is the scaffold's.
+
+## Notes
+
+Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwise).
+
+| Note | Area |
+|---|---|
+| `roadmap-rows.md` | what `projecthub` reads of the matrix, and what the matrix check enforces |
+| `path-algorithm.md` | RFC 5280 section 6.1 as read, with the amendments that apply |
+| `extensions.md` | extension decoding, critical processing, extended key usage |
+| `names.md` | RFC 5280 section 7 and the string preparation problem |
+| `nameconstraints.md` | RFC 5280 4.2.1.10 as amended by RFC 9549 |
+| `policy.md` | the RFC 9618 graph against the RFC 5280 tree |
+| `hostname.md` | RFC 9525 section 6 |
+| `signature-delegation.md` | the verifier trait and why `tlskit::sigverify` is an adapter |
+| `dependencies.md` | the sibling crates, their state, and how they are declared |
+| `results.md` | the error and output design |
+| `conformance.md` | PKITS, x509-limbo, Wycheproof, RFC 5280 appendix C |
+| `robustness.md` | the sweeps and bounds planned |

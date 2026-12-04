@@ -1,4 +1,11 @@
-//! A first-party Rust RFC 5280 section 6 certificate path validator: no I/O, no third-party dependency, built on berkit and x509read; the trust decision inputs (anchors, time, policy) are the caller's.
+//! A first-party Rust RFC 5280 section 6 certification path validator: no I/O, no third-party dependency, built on
+//! berkit and x509read; the trust decision inputs (anchors, time, policy) are the caller's.
+//!
+//! Status: plan and spine only. `ROADMAP.md` is the authority on what is built; today nothing here validates a path.
+
+#![no_std]
+
+extern crate alloc;
 
 /// The name of this crate, as Cargo knows it.
 #[must_use]

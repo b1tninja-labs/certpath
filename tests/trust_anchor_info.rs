@@ -669,6 +669,36 @@ fn an_embedded_certificate_must_agree_and_its_extensions_yield_to_the_controls()
         policy_run(&anchor_of_info(&info), plain(), &enforcing),
         Ok(vec![])
     );
+    // The certificate's certificatePolicies yield to policySet: {p1} from the certificate, {p1, p2} from the control.
+    let both = || {
+        [
+            vec![polcerts::cpol(&["p1", "p2"])],
+            vec![polcerts::cpol(&["p1", "p2"])],
+        ]
+    };
+    let pol_cert = Builder::new("Anchor", "Anchor", 1)
+        .with(polcerts::cpol(&["p1"]))
+        .build();
+    let der = Info::new(1)
+        .controls(&Controls::named("Anchor").certificate(&pol_cert))
+        .der();
+    let info = decode(&der).unwrap();
+    assert_eq!(
+        policy_run(&anchor_of_info(&info), both(), &enforcing),
+        Ok(vec!["p1".into()])
+    );
+    let der = Info::new(1)
+        .controls(
+            &Controls::named("Anchor")
+                .certificate(&pol_cert)
+                .policies(&["p1", "p2"]),
+        )
+        .der();
+    let info = decode(&der).unwrap();
+    assert_eq!(
+        policy_run(&anchor_of_info(&info), both(), &enforcing),
+        Ok(vec!["p1".into(), "p2".into()])
+    );
 }
 
 /// RFC 5937 2 paragraph 2 and RFC 5914 2.6: an unrecognised critical extension of `exts` refuses the path; the four

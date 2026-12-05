@@ -59,3 +59,4 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `conformance.md` | PKITS, x509-limbo, Wycheproof, RFC 5280 appendix C |
 | `robustness.md` | the sweeps and bounds planned |
 | `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |
+| `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

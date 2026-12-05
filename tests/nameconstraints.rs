@@ -827,7 +827,15 @@ fn uri_constraints_apply_to_the_host() {
         ("http:///path", MALFORMED, MALFORMED),
         ("http://", MALFORMED, MALFORMED),
         ("http://host.example.com./", MALFORMED, MALFORMED),
-        ("http://host%2eexample.com/", MALFORMED, MALFORMED),
+        // RFC 5280 7.4 paragraph 9, RFC 3986 6.2.2.2: a percent-encoded unreserved character is the character, so
+        // `%2e` is a period and `%48` an `H` (`names::uri::normalize_host`); an encoded reserved character, a
+        // malformed triplet and octets that are not UTF-8 are not a name (docs/notes/idna.md).
+        ("http://host%2eexample.com/", Ok(()), Ok(())),
+        ("http://%48ost.example.com/", Ok(()), Ok(())),
+        ("http://my.host%2Eexample.com/", Ok(()), NOT_PERMITTED),
+        ("http://host%2Fexample.com/", MALFORMED, MALFORMED),
+        ("http://host%zz.example.com/", MALFORMED, MALFORMED),
+        ("http://%FF.host.example.com/", MALFORMED, MALFORMED),
         ("http://a@b@host.example.com/", MALFORMED, MALFORMED),
         ("http://host.example.com:80x/", MALFORMED, MALFORMED),
         ("1http://host.example.com/", MALFORMED, MALFORMED),

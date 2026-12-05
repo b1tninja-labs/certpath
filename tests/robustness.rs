@@ -490,8 +490,14 @@ fn hostile_names_never_panic_or_match() {
             let outcomes =
                 outcomes.unwrap_or_else(|_| panic!("panicked on {name:?} {constraint:?}"));
             calls += outcomes.len();
-            // None of them is a name of its type, so none matches.
+            // None of them is a name of its type, so none matches. The one exception is the host of a URI with a
+            // percent-encoded unreserved octet, which RFC 5280 7.4 paragraph 9 (RFC 3986 6.2.2.2) makes the character:
+            // `https://ex%61mple.com/` is `https://example.com/` (`names::uri::normalize_host`).
             for (k, o) in outcomes.iter().enumerate() {
+                if name == "ex%61mple.com" && k == 2 && constraint == "example.com" {
+                    assert_eq!(*o, Ok(true));
+                    continue;
+                }
                 assert_ne!(*o, Ok(true), "{name:?} within {constraint:?} by form {k}");
             }
         }

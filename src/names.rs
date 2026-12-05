@@ -13,8 +13,11 @@
 //! still needs a transcoding this crate does not have: two such values match when their encodings are identical and
 //! are otherwise a [`NameError::Unsupported`], never a mismatch.
 
+pub mod idna;
+mod idna_data;
 pub mod prep;
 mod unidata;
+pub mod uri;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -99,11 +102,9 @@ fn values_match(oid_is_dc: bool, a: &Attribute<'_>, b: &Attribute<'_>) -> Result
     if let (Some(x), Some(y)) = (text_of(av), text_of(bv)) {
         if oid_is_dc {
             // RFC 5280 7.3: a case-insensitive exact match of the ASCII label, not the DirectoryString rule.
-            return if x.is_ascii() && y.is_ascii() {
-                Ok(x.eq_ignore_ascii_case(y))
-            } else {
-                Err(NameError::Unsupported)
-            };
+            // RFC 9549 2.4: a label of an IDN is held as an A-label; a U-label is converted, an `xn--` label must be
+            // a valid A-label, and anything else that is not valid IDNA2008 is malformed (never a mismatch).
+            return idna::domain_component_eq(x, y).map_err(|_| NameError::Malformed);
         }
         let p = prepared(av, x)?;
         let q = prepared(bv, y)?;

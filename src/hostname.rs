@@ -12,8 +12,11 @@
 //! - A reference identifier that is not exactly a preferred-name-syntax name (letters, digits, hyphens, labels of 1 to
 //!   63 octets, at most 253 octets, no trailing period, a last label that is not all digits) is refused with
 //!   [`Error::InvalidReference`] for the whole call, never skipped. A U-label, or any octet at or above 0x80, is
-//!   refused: the caller converts to A-labels (RFC 9525 6.3 paragraph 3; `ROADMAP.md` D9: this crate converts no
-//!   U-label and does not check that an `xn--` label is valid Punycode).
+//!   refused in a [`Reference::Dns`]: it holds A-labels (RFC 9525 2 paragraph 2). A caller who holds the name in Unicode
+//!   gives a [`Reference::DnsU`], which this module converts to A-labels by IDNA2008 first (RFC 9525 6.3 paragraph 3;
+//!   `ROADMAP.md` D9; `docs/notes/idna.md`). Every `xn--` label of a reference or of a presented identifier must be a
+//!   valid A-label (`names::idna::is_a_label`: it decodes, its U-label is valid, and it encodes back to the same
+//!   label): a fake one is an invalid reference, or an invalid presented identifier, ignored.
 //! - A presented identifier that does not meet the same syntax is invalid and ignored (6.3 paragraph 6), as is a
 //!   presented wildcard that is not exactly `*` as the whole left-most label with at least one more label after it
 //!   (the bare `*` is refused here; the text only requires "complete left-most label").
@@ -23,9 +26,14 @@
 
 use core::fmt;
 
+use alloc::borrow::Cow;
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use x509kit::{Decoded, GeneralName, GeneralNames, oids};
 
 use crate::name_constraints::ip_addresses_equal;
+use crate::names::{idna, uri};
 use crate::reader::CertView;
 
 /// `id-on-dnsSRV` of RFC 4985 section 2, `{ id-on 7 }` with `id-on` `{ id-pkix 8 }` (RFC 4985 A.1) and `id-pkix`
@@ -43,16 +51,29 @@ const MAX_LABEL: usize = 63;
 #[non_exhaustive]
 pub enum Reference<'a> {
     /// A DNS-ID: a fully qualified domain name, as A-labels, without a trailing period. Used directly as the DNS
-    /// domain name (6.2); there is no application service type.
+    /// domain name (6.2); there is no application service type. Every label that starts with `xn--` must be a valid
+    /// A-label (`names::idna::is_a_label`); a name with a U-label or any other non-ASCII octet is refused (use
+    /// [`Reference::DnsU`] to have it converted).
     Dns(&'a str),
+    /// A DNS-ID given as a domain name that may hold U-labels, converted to A-labels before it is checked or compared
+    /// (RFC 9525 6.3 paragraph 3) by IDNA2008 ([`idna::domain_to_ascii`]: no mapping, strict validity, Unicode
+    /// [`idna::UNICODE_VERSION`]). A name that does not convert is [`Error::InvalidReference`]. An all-ASCII name is
+    /// the same as [`Reference::Dns`]. The caller who wants the converted text uses [`idna::domain_to_ascii`] itself.
+    DnsU(&'a str),
     /// An IP-ID: the 4 octets of an IPv4 address or the 16 of an IPv6 address.
     Ip(&'a [u8]),
     /// An SRV-ID in its text form `_Service.Name` (RFC 9525 6.2, RFC 4985 2): the service with its underscore, then
     /// the domain.
     Srv(&'a str),
     /// A URI-ID: a URI with a scheme and a host that is a `reg-name`; the scheme is the service type and the host
-    /// the domain (6.2). Any other part is ignored.
+    /// the domain (6.2). Any other part is ignored. The text is ASCII (a URI); a host with percent-encoded octets is
+    /// normalized first as RFC 5280 7.4 asks (unreserved octets decoded, percent-encoded UTF-8 converted to A-labels by
+    /// IDNA2008, `names::uri::normalize_host`).
     Uri(&'a str),
+    /// A URI-ID given as an IRI (RFC 3987): mapped to a URI first by `names::uri::iri_to_uri` (NFC, then every non-ASCII
+    /// character percent-encoded as UTF-8, the host not converted before that: RFC 5280 7.4 paragraphs 2 to 5), then
+    /// treated as [`Reference::Uri`]. An IRI that does not map is [`Error::InvalidReference`].
+    UriU(&'a str),
 }
 
 /// How the match is performed.
@@ -114,9 +135,11 @@ pub fn verify<'r>(
     references: &[Reference<'r>],
     options: Options,
 ) -> Result<Matched<'r>, Error> {
-    check_references(references)?;
+    let converted = check_references(references)?;
     match cert.decoded(oids::SUBJECT_ALT_NAME) {
-        Ok(Some((_, Decoded::SubjectAltName(names)))) => match_names(&names, references, options),
+        Ok(Some((_, Decoded::SubjectAltName(names)))) => {
+            match_names(&names, references, &converted, options)
+        }
         Ok(None) => Err(Error::NoSubjectAltName),
         Ok(Some(_)) | Err(_) => Err(Error::UnreadableSubjectAltName),
     }
@@ -131,30 +154,54 @@ pub fn verify_names<'r>(
     references: &[Reference<'r>],
     options: Options,
 ) -> Result<Matched<'r>, Error> {
-    check_references(references)?;
-    match_names(names, references, options)
+    let converted = check_references(references)?;
+    match_names(names, references, &converted, options)
 }
 
-fn check_references(references: &[Reference<'_>]) -> Result<(), Error> {
+/// Check every reference and convert those given in Unicode: element `i` of the result is the A-label text of
+/// `references[i]` when that is a [`Reference::DnsU`], and `None` otherwise.
+fn check_references(references: &[Reference<'_>]) -> Result<Vec<Option<String>>, Error> {
     if references.is_empty() {
         return Err(Error::NoReferenceIdentifiers);
     }
+    let mut converted = Vec::with_capacity(references.len());
     for (i, r) in references.iter().enumerate() {
-        if !reference_ok(r) {
+        if let Reference::DnsU(text) = r {
+            let ascii = idna::domain_to_ascii(text).map_err(|_| Error::InvalidReference(i))?;
+            if !dns_name_ok(&ascii, false) {
+                return Err(Error::InvalidReference(i));
+            }
+            converted.push(Some(ascii));
+        } else if let Reference::UriU(text) = r {
+            let mapped = uri::iri_to_uri(text).map_err(|_| Error::InvalidReference(i))?;
+            if uri_parts(&mapped, false).is_none() {
+                return Err(Error::InvalidReference(i));
+            }
+            converted.push(Some(mapped));
+        } else if reference_ok(r) {
+            converted.push(None);
+        } else {
             return Err(Error::InvalidReference(i));
         }
     }
-    Ok(())
+    Ok(converted)
 }
 
 fn match_names<'r>(
     names: &GeneralNames<'_>,
     references: &[Reference<'r>],
+    converted: &[Option<String>],
     options: Options,
 ) -> Result<Matched<'r>, Error> {
     for (index, reference) in references.iter().enumerate() {
+        // A reference given in Unicode is compared as the A-label name it converted to.
+        let effective = match (converted.get(index), reference) {
+            (Some(Some(ascii)), Reference::UriU(_)) => Reference::Uri(ascii),
+            (Some(Some(ascii)), _) => Reference::Dns(ascii),
+            _ => *reference,
+        };
         for presented in names {
-            if presented_matches(reference, &presented, options) {
+            if presented_matches(&effective, &presented, options) {
                 return Ok(Matched {
                     index,
                     reference: *reference,
@@ -168,6 +215,8 @@ fn match_names<'r>(
 fn reference_ok(r: &Reference<'_>) -> bool {
     match *r {
         Reference::Dns(name) => dns_name_ok(name, false),
+        // Converted by `check_references`, which is the only caller path that reaches here with one.
+        Reference::DnsU(_) | Reference::UriU(_) => false,
         Reference::Ip(octets) => matches!(octets.len(), 4 | 16),
         Reference::Srv(text) => srv_parts(text, false).is_some(),
         Reference::Uri(text) => uri_parts(text, false).is_some(),
@@ -242,6 +291,8 @@ fn label_ok(label: &str) -> bool {
         && b.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'-')
         && b[0] != b'-'
         && b[b.len() - 1] != b'-'
+        // An `xn--` label is an A-label or it is no label: decoded, valid as a U-label, and encoding back to itself.
+        && (!idna::has_ace_prefix(label) || idna::is_a_label(label))
 }
 
 /// Split `_Service.Name` into the service (without the underscore) and the domain. With `star` the domain may be a
@@ -300,8 +351,10 @@ fn srv_name(value: &[u8]) -> Option<&str> {
 /// The scheme and the host of a URI-ID (RFC 9525 6.2 paragraph 3, 7.2 paragraph 1; RFC 3986 3, 3.1, 3.2). The URI
 /// must have a scheme and an authority; the host is what follows the single optional `@` and precedes the optional
 /// port, and must be a name (with `star`, possibly a wildcard name). A bracketed literal, an unusable port, a
-/// second `@` or any non-ASCII octet gives `None`.
-fn uri_parts(uri: &str, star: bool) -> Option<(&str, &str)> {
+/// second `@` or any non-ASCII octet gives `None`. A host with percent-encodings is normalized as RFC 5280 7.4 asks
+/// (`uri::normalize_host`: unreserved octets decoded, percent-encoded UTF-8 converted to A-labels by IDNA2008) and
+/// gives `None` when it does not normalize.
+fn uri_parts(uri: &str, star: bool) -> Option<(&str, Cow<'_, str>)> {
     if !uri.is_ascii() {
         return None;
     }
@@ -328,7 +381,12 @@ fn uri_parts(uri: &str, star: bool) -> Option<(&str, &str)> {
     if port.is_some_and(|p| !p.bytes().all(|b| b.is_ascii_digit())) {
         return None;
     }
-    dns_name_ok(host, star).then_some((scheme, host))
+    let host = if host.contains('%') {
+        Cow::Owned(uri::normalize_host(host).ok()?)
+    } else {
+        Cow::Borrowed(host)
+    };
+    dns_name_ok(&host, star).then_some((scheme, host))
 }
 
 fn uri_matches(reference: &str, presented: &str, wildcards: bool) -> bool {
@@ -337,7 +395,7 @@ fn uri_matches(reference: &str, presented: &str, wildcards: bool) -> bool {
     else {
         return false;
     };
-    rs.eq_ignore_ascii_case(ps) && dns_matches(rh, ph, wildcards)
+    rs.eq_ignore_ascii_case(ps) && dns_matches(&rh, &ph, wildcards)
 }
 
 #[cfg(test)]

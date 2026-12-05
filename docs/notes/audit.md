@@ -52,7 +52,7 @@ audit and 6 are equivalent (argued below). False timeouts of a first, starved ru
 | `MalformedSignature` reported as `SignatureRejected` | `a_signature_that_is_not_whole_octets_is_malformed` |
 | the two `LookupError` arms exchanged | `an_intermediate_with_an_unreadable_extension_names_the_step_and_the_lookup_reason` |
 | `other(a) && other(b)` as `\|\|`; text against an unknown type | `a_text_value_against_a_value_of_unknown_type_is_unsupported_not_a_mismatch`, `a_text_value_against_an_unknown_type_is_unsupported_at_the_name_level` |
-| DC comparison with `\|\|` over `is_ascii` | `a_dc_label_with_non_ascii_text_on_either_side_is_unsupported` |
+| DC comparison with `\|\|` over `is_ascii` (this mutant no longer exists: the branch is `names::idna::domain_component_eq` since the IDNA2008 work, `mutations-idna.md`) | `a_dc_label_with_non_ascii_text_is_converted_by_idna2008_or_malformed` |
 | `Malformed` as `Unsupported` for either value | `an_attribute_value_that_is_not_its_string_type_is_malformed_on_either_side` |
 | control, space and case arms of `prepare_ascii` | `the_ascii_preparation_table_is_exact_for_every_ascii_octet` |
 | RDN count test `!=` as `>` (an `Err` instead of a plain mismatch) | `a_shorter_name_never_compares_its_leading_values_against_a_longer_one` |

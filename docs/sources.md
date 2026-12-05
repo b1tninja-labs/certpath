@@ -131,3 +131,29 @@ RFC 2119 keyword, whole document), with the plain text of the sections listed af
 | RFC 5937 | normative view | informational, current |
 | RFC 9525 | normative view; plain text of §6.3 and §6.4 | current, obsoletes RFC 6125 |
 | RFC 6960 | normative view; plain text of §3.2 and §4.2.2.2 | current; updated by RFC 8954 and RFC 9654 |
+
+## IDNA2008 and URIs (M11 rows B2 and B3, `src/names/idna.rs`, `src/names/uri.rs`, `docs/notes/idna.md`)
+
+Read through `rfc_read` on 2026-12-05 (line numbers are the tool's); `rfc_info` and `rfc_errata` were run for each document. The
+note `idna.md` has the sections, the errata and what was not read.
+
+| Document | Used for | State |
+|---|---|---|
+| RFC 3492, Punycode (2003-03, PROPOSED STANDARD, current; updated by RFC 5891) | The encoder and decoder, the 7.1 sample strings | Sections 5, 6 (438-761), 7.1 (764-918). Erratum 265 verified (6.4, no effect) |
+| RFC 5890, IDNA definitions (2010-08, PROPOSED STANDARD, current) | A-label, U-label, LDH, R-LDH, label equivalence | Sections 2.3.1 to 2.3.3 (391-842). Errata 4695 and 4696 verified: 252 octets |
+| RFC 5891, IDNA protocol (2010-08, PROPOSED STANDARD, current) | Registration (4) and lookup (5) tests, the symmetry check | Sections 4 and 5 (349-704) |
+| RFC 5892, IDNA code points (2010-08, PROPOSED STANDARD, current; updated by RFC 8753) | The derived property and the contextual rules | Sections 2 to 4 (235-576), Appendix A (691-1089), Appendix B as text for the generator's check. Erratum 3312 verified, applied through RFC 8753 6 |
+| RFC 8753, IDNA review for new Unicode versions (2020-04, PROPOSED STANDARD, current) | The version policy; the corrected rule A.1 | Sections 3 to 6, Appendix A (165-355, 562-605) |
+| RFC 9233, IDNA2008 and Unicode 12.0.0 (2022-03, PROPOSED STANDARD, current) | No exception through Unicode 12.0.0; the IANA table of 12.0.0 | Sections 1, 4, 5, 6, 7 (86-181, 470-526) |
+| RFC 5893, Bidi rule (2010-08, PROPOSED STANDARD, current) | The six conditions | Sections 1.1, 1.4, 2 (90-120, 184-333) |
+| RFC 3987, IRIs (2005-01, PROPOSED STANDARD, current) | The IRI to URI mapping, normalization | Sections 2.2, 3.1, 5.3.2, 5.3.3 (357-519, 534-751, 1348-1576); errata 629 and 631 editorial |
+| RFC 3986, URI generic syntax (2005-01, STD 66, current) | Normalization, the host, remove_dot_segments | Sections 3.2.2, 5.2.4, 6.2 (1016-1203, 1837-1944, 2173-2400); erratum 7590 editorial |
+| RFC 9110, HTTP semantics (2022-06, STD 97, current) | http and https default ports, empty path | Sections 4.1 to 4.2.3 (1000-1200) |
+| RFC 4516, LDAP URL (2006-06, PROPOSED STANDARD, current) | The ldap default port | Section 3 paragraph 3 by `rfc_grep` |
+| RFC 1738, URLs (1994-12, PROPOSED STANDARD, **OBSOLETE**, RFC 4248 and 4266 replace two schemes) | The ftp default port, the only definition | Section 3.2 paragraph 2 by `rfc_grep` |
+
+Not RFCs: the Unicode Character Database 18.0.0 (`https://www.unicode.org/Public/18.0.0/ucd/`, the files and SHA-256 in the header of
+`src/names/idna_data.rs`; Unicode License v3), 5.2.0, 12.0.0 and 16.0.0 for the checks of the generator; the IANA registry
+"IDNA Rules and Derived Property Values" table of 12.0.0 (`idna-tables-properties.csv`, SHA-256 160b72e3...3dd743; CC0); the `idna`
+package 3.20 (a one-time differential, `tools/idna_oracle.py`); `D:\code\idnawire` (first-party, one-time); Python's `punycode` codec
+(vectors, `tools/punycode_vectors.py`).

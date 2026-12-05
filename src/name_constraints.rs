@@ -87,7 +87,9 @@ const MAX_LABEL: usize = 63;
 const MAX_NAME: usize = 253;
 
 /// Non-empty, at most [`MAX_NAME`] octets, every label non-empty and at most [`MAX_LABEL`] octets, every byte a
-/// letter, digit, hyphen or underscore (and `*` when allowed).
+/// letter, digit, hyphen or underscore (and `*` when allowed), and every label that starts with `xn--` a valid A-label
+/// (IDNA2008, `names::idna::is_a_label`: it decodes, is a valid U-label and encodes back to the same label; RFC 5891
+/// 5.3, RFC 9549 2.3). A fake A-label is malformed here, never compared as ASCII.
 fn labels_valid(s: &str, allow_star: bool) -> bool {
     !s.is_empty()
         && s.len() <= MAX_NAME
@@ -96,6 +98,7 @@ fn labels_valid(s: &str, allow_star: bool) -> bool {
                 && l.len() <= MAX_LABEL
                 && l.bytes()
                     .all(|b| label_byte(b) || (allow_star && b == b'*'))
+                && (!names::idna::has_ace_prefix(l) || names::idna::is_a_label(l))
         })
 }
 
@@ -230,6 +233,8 @@ fn smtp_domain(host: &str) -> bool {
                 && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
                 && b[0] != b'-'
                 && b[b.len() - 1] != b'-'
+                // RFC 9549 2.5: the host part of an address holds A-labels, and an `xn--` label must be a valid one.
+                && (!names::idna::has_ace_prefix(l) || names::idna::is_a_label(l))
         })
 }
 
@@ -337,8 +342,17 @@ fn host_within(host: &str, constraint: &str) -> Result<bool, MatchError> {
 /// # Errors
 /// [`MatchError::NotConstrainable`] for a URI without a scheme or an authority, with an IP address (a bracketed
 /// literal, or a last label of digits only) or a name with an empty label or a byte outside letters, digits, hyphen
-/// and underscore (a percent-encoded name included), or with a malformed port or more than one `@`.
+/// and underscore (a percent-encoded name included: see [`uri_host_normalised`]), or with a malformed port or more than
+/// one `@`.
 pub fn uri_host(uri: &str) -> Result<&str, MatchError> {
+    let host = uri_authority_host(uri)?;
+    uri_host_ok(host)?;
+    Ok(host)
+}
+
+/// The host subcomponent of a URI as written, after the syntax checks of [`uri_host`] that concern the scheme, the
+/// authority, the userinfo and the port.
+fn uri_authority_host(uri: &str) -> Result<&str, MatchError> {
     let bad = MatchError::NotConstrainable;
     let (scheme, rest) = uri.split_once(':').ok_or(bad)?;
     let mut sb = scheme.bytes();
@@ -363,7 +377,14 @@ pub fn uri_host(uri: &str) -> Result<&str, MatchError> {
     if port.is_some_and(|p| !p.bytes().all(|b| b.is_ascii_digit())) {
         return Err(bad);
     }
-    // A bracketed IP literal has its colons inside the brackets and is refused above: `[` is not a label byte.
+    Ok(host)
+}
+
+/// A host a URI constraint can be applied to: a fully qualified domain name (valid labels, A-labels valid) that is not
+/// an IPv4 address in text.
+fn uri_host_ok(host: &str) -> Result<(), MatchError> {
+    let bad = MatchError::NotConstrainable;
+    // A bracketed IP literal has its colons inside the brackets and is refused here: `[` is not a label byte.
     if !labels_valid(host, false) {
         return Err(bad);
     }
@@ -371,7 +392,26 @@ pub fn uri_host(uri: &str) -> Result<&str, MatchError> {
     if last.bytes().all(|b| b.is_ascii_digit()) {
         return Err(bad);
     }
-    Ok(host)
+    Ok(())
+}
+
+/// [`uri_host`] for the comparison of RFC 5280 7.4: a host with percent-encodings is normalized first (the octets that
+/// are unreserved characters decoded, and percent-encoded UTF-8 converted to A-labels by IDNA2008:
+/// `names::uri::normalize_host`), so `ex%61mple.com` is `example.com` and `r%C3%A9sum%C3%A9.example` is
+/// `xn--rsum-bpad.example`. A host without a `%` is returned as written.
+///
+/// # Errors
+/// [`MatchError::NotConstrainable`] as for [`uri_host`], and for a percent-encoding that is malformed, whose octets
+/// are not UTF-8, that encodes a reserved character in a name, or whose name is not a valid IDN.
+pub fn uri_host_normalised(uri: &str) -> Result<alloc::borrow::Cow<'_, str>, MatchError> {
+    let host = uri_authority_host(uri)?;
+    if !host.contains('%') {
+        uri_host_ok(host)?;
+        return Ok(alloc::borrow::Cow::Borrowed(host));
+    }
+    let normal = names::uri::normalize_host(host).map_err(|_| MatchError::NotConstrainable)?;
+    uri_host_ok(&normal)?;
+    Ok(alloc::borrow::Cow::Owned(normal))
 }
 
 /// RFC 5280 4.2.1.10 paragraph 6: the URI constraint applies to the host part, with the host and domain forms of
@@ -381,8 +421,8 @@ pub fn uri_host(uri: &str) -> Result<&str, MatchError> {
 /// [`MatchError::NotConstrainable`] as for [`uri_host`]; [`MatchError::Malformed`] and [`MatchError::Unsupported`]
 /// for a bad constraint as for [`rfc822_within`].
 pub fn uri_within(uri: &str, constraint: &str) -> Result<bool, MatchError> {
-    let host = uri_host(uri)?;
-    host_within(host, constraint)
+    let host = uri_host_normalised(uri)?;
+    host_within(&host, constraint)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -886,8 +926,8 @@ impl<'a> NameConstraintState<'a> {
                 if !self.uri.constrained() {
                     return Ok(());
                 }
-                let host = uri_host(s).map_err(reason_of)?;
-                verdict(&self.uri, pass, &self.work, |c| Ok(host_in(host, c)))
+                let host = uri_host_normalised(s).map_err(reason_of)?;
+                verdict(&self.uri, pass, &self.work, |c| Ok(host_in(&host, c)))
             }
             Candidate::Ip(a) => {
                 self.refuse_distance(NameKind::Ip)?;

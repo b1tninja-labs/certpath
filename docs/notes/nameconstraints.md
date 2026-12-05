@@ -56,7 +56,9 @@ robustness row `robustness::name_constraint_work_is_bounded` (names times subtre
 - **dNSName** (4.2.1.10 paragraph 8, RFC 9549 2.3): label by label, ASCII case-insensitive, any number of labels added on
   the left. The empty constraint holds every name (zero labels added to nothing). A constraint with a leading period has no
   definition for DNS names: unsupported. A name with an empty label (a trailing period too) or a byte outside letters,
-  digits, hyphen and underscore (`*` is allowed in a name) is malformed: it is never normalised, because normalising
+  digits, hyphen and underscore (`*` is allowed in a name) is malformed, and so is one with a label that starts with `xn--`
+  and is not a valid A-label (IDNA2008: it decodes, its U-label is valid and encodes back to the label; `idna.md`, 2026-12-05):
+  it is never normalised, because normalising
   `bad.example.` to `bad.example` is how an exclusion is bypassed, and ignoring it is how a permit is bypassed.
 - **rfc822Name** (paragraph 7, RFC 9549 2.2 and 7.5 as replaced): the constraint is a host (`example.com`) or a domain with a
   leading period (`.example.com`, subdomains only). The host of a mailbox is what follows the **last** `@` (a quoted local
@@ -64,9 +66,13 @@ robustness row `robustness::name_constraint_work_is_bounded` (names times subtre
   as is an empty constraint. A name with no local part, no host, or a host with an empty label is malformed.
 - **uniformResourceIdentifier** (paragraph 6, RFC 3986): scheme, then `//`, authority up to the first `/`, `?` or `#`, at
   most one `@` (userinfo), the host before an optional all-digit port. A bracketed IP literal, a host whose last label is
-  digits only (so `192.0.2.1` and `1.2.3`), an empty label, a percent-encoded byte or anything outside letters, digits,
-  hyphen and underscore, a missing authority and a relative reference are **not constrainable and rejected** when a URI
-  constraint applies, as the RFC says. The same host and domain forms as rfc822Name.
+  digits only (so `192.0.2.1` and `1.2.3`), an empty label, anything outside letters, digits, hyphen and underscore, a missing
+  authority and a relative reference are **not constrainable and rejected** when a URI constraint applies, as the RFC says. A
+  host with percent-encodings is normalized first (2026-12-05, RFC 5280 7.4 paragraphs 5 to 9, `names::uri::normalize_host`): an
+  encoded unreserved octet is decoded (`host%2Eexample.com` is `host.example.com`) and percent-encoded UTF-8 is converted to
+  A-labels by IDNA2008 (`r%C3%A9sum%C3%A9.example` is `xn--rsum-bpad.example`); an encoded reserved octet, bytes that are not UTF-8
+  and an invalid IDN are not constrainable. `name_constraints::uri_host` keeps the old strict reading (no `%`);
+  `uri_host_normalised` and `uri_within` are the checked ones. The same host and domain forms as rfc822Name.
 - **iPAddress** (paragraph 12): a constraint is address then mask, 8 or 32 octets (x509kit enforces the lengths); the mask
   must be a run of ones then zeros (the RFC is silent: malformed otherwise, a project choice); a name is within when its
   first prefix-length bits equal the base's (bits of the base outside the mask are ignored). Families never match.

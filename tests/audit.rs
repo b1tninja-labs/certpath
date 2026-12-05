@@ -219,20 +219,33 @@ fn a_shorter_name_never_compares_its_leading_values_against_a_longer_one() {
 }
 
 #[test]
-fn a_dc_label_with_non_ascii_text_on_either_side_is_unsupported() {
-    // Mutant: `x.is_ascii() && y.is_ascii()` as `||` in the domainComponent branch (RFC 5280 7.3: only an ASCII label
-    // compares case-insensitively).
+fn a_dc_label_with_non_ascii_text_is_converted_by_idna2008_or_malformed() {
+    // Before IDNA2008 (`names::idna`) a non-ASCII domainComponent was `Unsupported` on either side (the mutant was
+    // `x.is_ascii() && y.is_ascii()` as `||`). RFC 9549 2.4 holds an IDN label as an A-label: a valid U-label is
+    // converted and compared as one, a text that is no valid U-label is malformed, never a mismatch.
     use certpath::names::{NameError, dn_matches};
     let dc = |s: &str| name(&[attr(common::DC, common::IA5, s)]);
     let dcu = |s: &str| name(&[attr(common::DC, UTF8, s)]);
     let (a, b) = (dc("example"), dcu("ex\u{e4}mple"));
+    assert_eq!(dn_matches(decode(&a), decode(&b)), Ok(false));
+    assert_eq!(dn_matches(decode(&b), decode(&a)), Ok(false));
+    // The U-label equals its A-label, in either order and whatever the case of the A-label.
+    let a_label = dc("XN--exmple-cua");
+    assert_eq!(dn_matches(decode(&a_label), decode(&b)), Ok(true));
+    assert_eq!(dn_matches(decode(&b), decode(&a_label)), Ok(true));
+    let upper = dcu("EX\u{c4}MPLE");
     assert_eq!(
-        dn_matches(decode(&a), decode(&b)),
-        Err(NameError::Unsupported)
+        dn_matches(decode(&a), decode(&upper)),
+        Err(NameError::Malformed)
     );
     assert_eq!(
-        dn_matches(decode(&b), decode(&a)),
-        Err(NameError::Unsupported)
+        dn_matches(decode(&upper), decode(&a)),
+        Err(NameError::Malformed)
+    );
+    // An `xn--` value that is no A-label is malformed too.
+    assert_eq!(
+        dn_matches(decode(&a), decode(&dc("xn--exmple-cu"))),
+        Err(NameError::Malformed)
     );
     // Both ASCII: a case-insensitive match; different labels do not match.
     assert_eq!(dn_matches(decode(&a), decode(&dc("EXAMPLE"))), Ok(true));

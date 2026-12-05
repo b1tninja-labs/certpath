@@ -60,8 +60,6 @@ webpki::cn::ipv6-non-rfc5952-mismatch	F	accepted	accepted	CN-PROFILE
 webpki::cn::ipv6-uncompressed-mismatch	F	accepted	accepted	CN-PROFILE
 webpki::cn::ipv6-uppercase-mismatch	F	accepted	accepted	CN-PROFILE
 webpki::cn::not-in-san	F	accepted	accepted	CN-PROFILE
-webpki::cn::punycode-not-in-san	F	accepted	accepted	CN-PROFILE
-webpki::cn::utf8-vs-punycode-mismatch	F	accepted	accepted	CN-PROFILE
 webpki::ee-basicconstraints-ca	F	accepted	accepted	PROFILE
 webpki::explicit-curve	F	accepted	-	ACCEPT-ALL
 webpki::forbidden-dsa-root	F	accepted	-	ACCEPT-ALL

@@ -6,7 +6,10 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 - Library code lives under `src/`, one flat module per file. `lib.rs` holds the crate documentation, the module
   declarations and the re-exports; the crate is `#![no_std]` with `extern crate alloc`.
 - `tools/` holds standard-library Python that is not part of the build: `gen_unidata.py` (regenerates `src/names/unidata.rs`, `--check`
-  verifies it) and `nfkc_oracle.py` (writes `tests/data/nfkc-3.2.0-oracle.tsv`; `docs/notes/oracles.md`).
+  verifies it) and `nfkc_oracle.py` (writes `tests/data/nfkc-3.2.0-oracle.tsv`; `docs/notes/oracles.md`); `gen_idna_data.py` (regenerates
+  `src/names/idna_data.rs` from a pinned Unicode release, `--check` verifies it, `--compare-rfc5892` and `--compare-iana` and
+  `--oracle-unicodedata` are its checks; `docs/notes/idna.md`) with the one-off extracts `idna_oracle.py`, `idna_iana.py`,
+  `idna_nfc_vectors.py` and `punycode_vectors.py` that wrote `tests/data/idna-*.tsv` and `tests/data/punycode-python-vectors.tsv`.
 - Integration tests live in `tests/`, one file per module with the same name, and use only the public API. Unit tests
   sit beside the code in `#[cfg(test)]` modules (which may use `std`).
 - Lints are configured in the manifest (`[lints]`), not with `#![...]` attributes scattered in files.
@@ -22,7 +25,7 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 ## Modules
 
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
-`inputs`, `anchor`, `names` (RFC 4518 preparation; `src/names/prep.rs` and the generated `src/names/unidata.rs`), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
+`inputs`, `anchor`, `names` (RFC 4518 preparation; `src/names/prep.rs` and the generated `src/names/unidata.rs`; IDNA2008, `src/names/idna.rs` with the generated `src/names/idna_data.rs`, tested by `tests/idna.rs`; URI and IRI normalization, `src/names/uri.rs`, tested by `tests/uri.rs`), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
 `result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `ocsp` (the OCSP response checker; tests `tests/ocsp.rs`), `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
 `hostname` is a stub only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
@@ -53,6 +56,7 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `path-algorithm.md` | RFC 5280 section 6.1 as read, with the amendments that apply |
 | `extensions.md` | extension decoding, critical processing, extended key usage |
 | `names.md` | RFC 5280 section 7 and the string preparation problem |
+| `idna.md` | IDNA2008 (RFC 3492, 5890 to 5893, 8753, 9233) and URI and IRI normalization (RFC 3986, 3987, RFC 5280 7.4): what was read, the Unicode release, the checks of the data, the choices |
 | `nameconstraints.md` | RFC 5280 4.2.1.10 as amended by RFC 9549 |
 | `policy.md` | the RFC 9618 graph against the RFC 5280 tree |
 | `hostname.md` | RFC 9525 section 6 as read, the API and the choices made where the text leaves room |
@@ -66,6 +70,7 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |
 | `mutations-hostname.md` | the mutants run against the hostname tests, and what each did |
 | `mutations-prep.md` | the mutants run against the string preparation and the DN comparison, and what each did |
+| `mutations-idna.md` | the mutants run against the IDNA2008, URI normalization and name checks, and what each did |
 | `mutations-adapter.md` | the mutants run against the tlskit adapter's mapping table and refusals |
 | `mutations-conformance.md` | the mutants run against the conformance tests (Appendix C, x509-limbo, Wycheproof, the sweep), and what each did |
 | `anchor-constraints.md` | RFC 5937 as the opt-in mapping of an anchor certificate's constraints into the initial inputs |

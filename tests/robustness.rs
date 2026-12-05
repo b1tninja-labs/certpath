@@ -1,5 +1,8 @@
 //! Hostile input: truncated and corrupted certificates in a path fail closed.
+#![allow(clippy::too_many_lines)]
 mod common;
+#[path = "support/pathkit.rs"]
+mod pathkit;
 #[path = "support/polcerts.rs"]
 mod polcerts;
 
@@ -7,7 +10,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use certpath::policy::{PolicyInputs, PolicyLimits, PolicyState};
 use certpath::{AssumeNotRevoked, CertView, Inputs, Reason, Step, validate};
-use common::{T2027, anchor_of, fixture, table_for};
+use common::{
+    Builder, CN, ORG, T2027, UTF8, anchor_of, attr, fixture, name, seq, set, table_for, tlv,
+};
+use pathkit::nc_value;
 
 /// Every single-octet corruption (four different XOR masks), every truncation and one trailing octet of each
 /// certificate of a built path: the result is a typed error, never a panic and never an acceptance. The verifier
@@ -235,16 +241,205 @@ fn policy_paths_never_panic_and_stay_bounded() {
     assert!(cases > 4000, "{cases}");
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// Thousands of subjectAltName entries against hundreds of subtrees are bounded by a counted budget: a path that
+/// needs more than the caller allows is refused with `NameConstraintLimit` instead of being worked through, and one
+/// within the budget is processed. The accounting itself is in `tests/costbound.rs`.
 #[test]
-#[ignore = "not implemented: name constraint work is bounded"]
 fn name_constraint_work_is_bounded() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::name_constraints::MAX_SUBTREES;
+    // 511 permitted subtrees that name nothing in the leaf, then the one that does: every name scans the whole set.
+    let mut permitted: Vec<String> = (0..MAX_SUBTREES - 1)
+        .map(|i| format!("s{i}.test"))
+        .collect();
+    permitted.push("example.com".to_owned());
+    let permitted_refs: Vec<&str> = permitted.iter().map(String::as_str).collect();
+    let names: Vec<Vec<u8>> = (0..3000)
+        .map(|i| pathkit::dns(&format!("h{i}.example.com")))
+        .collect();
+    let c = pathkit::chain(&[], &[pathkit::nc_dns(&permitted_refs, &[])], &names);
+    let cost = 3000 * (MAX_SUBTREES as u64 + 1);
+    let mut inputs = Inputs::new(T2027);
+    inputs.name_work_limit = cost / 2;
+    assert_eq!(
+        pathkit::check(&c, &inputs),
+        Err((Step::NameConstraints, 1, Reason::NameConstraintLimit))
+    );
+    inputs.name_work_limit = 2 * cost;
+    assert_eq!(pathkit::check(&c, &inputs), Ok(()));
+    // The same path with the same names but a constraint that excludes instead is bounded the same way.
+    let elsewhere: Vec<String> = (0..MAX_SUBTREES).map(|i| format!("s{i}.test")).collect();
+    let elsewhere_refs: Vec<&str> = elsewhere.iter().map(String::as_str).collect();
+    let c = pathkit::chain(&[], &[pathkit::nc_dns(&[], &elsewhere_refs)], &names);
+    inputs.name_work_limit = cost / 2;
+    assert_eq!(
+        pathkit::check(&c, &inputs),
+        Err((Step::NameConstraints, 1, Reason::NameConstraintLimit))
+    );
+    inputs.name_work_limit = 2 * cost;
+    assert_eq!(
+        pathkit::check(&c, &inputs),
+        Ok(()),
+        "excluded is a pass over the set too"
+    );
+    // The default budget admits this path (1.5 million units) and a hostile one is not far above it.
+    assert_eq!(pathkit::check(&c, &Inputs::new(T2027)), Ok(()));
+    // The state itself is bounded: one more subtree than the cap is refused when the constraint is read.
+    let too_many: Vec<String> = (0..=MAX_SUBTREES).map(|i| format!("s{i}.test")).collect();
+    let too_many_refs: Vec<&str> = too_many.iter().map(String::as_str).collect();
+    let c = pathkit::chain(&[], &[pathkit::nc_dns(&too_many_refs, &[])], &names[..1]);
+    assert_eq!(
+        pathkit::check(&c, &Inputs::new(T2027)),
+        Err((Step::NameConstraints, 0, Reason::NameConstraintLimit))
+    );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// Hostile names: embedded NULs, empty and over-long labels, non-ASCII text, wrong-length addresses and deep or long
+/// DNs never panic, and a name that is not a well-formed name of its type never matches (is never `Ok(true)` and never
+/// passes a permitted subtree it only resembles).
 #[test]
-#[ignore = "not implemented: hostile names never panic or match"]
 fn hostile_names_never_panic_or_match() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::name_constraints::{
+        NameConstraintState, dns_within, ip_within, rfc822_host, rfc822_within, uri_host,
+        uri_within,
+    };
+    let long_label = "a".repeat(64);
+    let max_label = "a".repeat(63);
+    let long_name = format!("{max_label}.{max_label}.{max_label}.{max_label}.example.com");
+    let hostile: Vec<String> = vec![
+        String::new(),
+        ".".into(),
+        "..".into(),
+        ".example.com".into(),
+        "example.com.".into(),
+        "example..com".into(),
+        "example.com\0".into(),
+        "example.com\0.evil.com".into(),
+        "\0example.com".into(),
+        "exa\0mple.com".into(),
+        format!("{long_label}.example.com"),
+        long_name,
+        "a.".repeat(200),
+        "b\u{fc}cher.example.com".into(),
+        "\u{202e}moc.elpmaxe".into(),
+        "example.com\n".into(),
+        " example.com".into(),
+        "exa mple.com".into(),
+        "ex%61mple.com".into(),
+        "-".repeat(300),
+        "\u{ff}\u{fe}".into(),
+    ];
+    let constraints = ["", "example.com", "evil.com", ".example.com", "a", "com"];
+    let mut calls = 0;
+    for name in &hostile {
+        for constraint in constraints {
+            let outcomes = std::panic::catch_unwind(|| {
+                [
+                    dns_within(name, constraint),
+                    rfc822_within(&format!("user@{name}"), constraint),
+                    uri_within(&format!("https://{name}/"), constraint),
+                    rfc822_within(name, constraint),
+                    uri_within(name, constraint),
+                ]
+            });
+            let outcomes =
+                outcomes.unwrap_or_else(|_| panic!("panicked on {name:?} {constraint:?}"));
+            calls += outcomes.len();
+            // None of them is a name of its type, so none matches.
+            for (k, o) in outcomes.iter().enumerate() {
+                assert_ne!(*o, Ok(true), "{name:?} within {constraint:?} by form {k}");
+            }
+        }
+        assert!(rfc822_host(&format!("u@{name}")).is_err(), "{name:?}");
+        assert!(uri_host(&format!("https://{name}/")).is_err(), "{name:?}");
+    }
+    assert!(calls > 500);
+    // The well-formed neighbours still match, so the refusals above are the names' and not the matcher's.
+    assert_eq!(dns_within("a.example.com", "example.com"), Ok(true));
+    assert_eq!(dns_within(&max_label_name(), "example.com"), Ok(true));
+    // Addresses and masks of every wrong length are malformed, never a match.
+    for len in [0usize, 1, 3, 5, 8, 15, 17, 31, 33, 64] {
+        let address = vec![0u8; len];
+        for constraint_len in [0usize, 4, 7, 8, 9, 16, 31, 32, 33] {
+            let constraint = vec![0u8; constraint_len];
+            let r = ip_within(&address, &constraint);
+            if !matches!((len, constraint_len), (4, 8) | (16, 32)) {
+                assert!(r != Ok(true), "{len} in {constraint_len}");
+            }
+        }
+    }
+
+    // Through a certificate: every hostile dNSName and mailbox under a permitted subtree is refused or unreadable,
+    // never accepted; and under an exclusion of the trailing part it resembles, too.
+    let mut accepted = 0;
+    let mut tried = 0;
+    for name in &hostile {
+        // Each form with the constraints of its own type: permitted `example.com`, and excluded `evil.com`.
+        let forms = [
+            (
+                pathkit::dns(name),
+                pathkit::dns("example.com"),
+                pathkit::dns("evil.com"),
+            ),
+            (
+                pathkit::mail(&format!("u@{name}")),
+                pathkit::mail("example.com"),
+                pathkit::mail("evil.com"),
+            ),
+        ];
+        for (form, permit, exclude) in forms {
+            let leaf = Builder::new("Int", "Leaf", 3)
+                .with(pathkit::san(&[form]))
+                .build();
+            let Ok(view) = CertView::read(&leaf, &x509kit::Policy::STRICT) else {
+                continue;
+            };
+            for value in [nc_value(&[permit], &[]), nc_value(&[], &[exclude])] {
+                let nc =
+                    x509kit::extvals::NameConstraints::decode(&value, &x509kit::Policy::STRICT)
+                        .unwrap();
+                let mut state = NameConstraintState::new();
+                state.apply_extension(&nc).unwrap();
+                let verdict =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| state.check(&view)))
+                        .unwrap_or_else(|_| panic!("panicked on {name:?}"));
+                tried += 1;
+                if verdict.is_ok() {
+                    accepted += 1;
+                }
+            }
+        }
+    }
+    assert!(tried > 60, "{tried}");
+    assert_eq!(accepted, 0, "a hostile name passed a name constraint");
+    // Deep and long distinguished names: thousands of RDNs, one RDN of thousands of attributes, a 60 000 octet value.
+    let many_rdns: Vec<Vec<u8>> = (0..4000)
+        .map(|i| attr(CN, UTF8, &format!("p{}", i % 10)))
+        .collect();
+    let wide_rdn = {
+        let attrs: Vec<Vec<u8>> = (0..3000)
+            .map(|i| attr(CN, UTF8, &format!("w{i:05}")))
+            .collect();
+        let refs: Vec<&[u8]> = attrs.iter().map(Vec::as_slice).collect();
+        seq(&[&set(&refs)])
+    };
+    let long_value = name(&[attr(CN, UTF8, &"x".repeat(60_000))]);
+    let base = name(&[attr(ORG, UTF8, "Org")]);
+    let value = nc_value(&[tlv(0xa4, &base)], &[]);
+    for subject in [name(&many_rdns), wide_rdn, long_value] {
+        let mut b = Builder::new("Int", "Leaf", 3);
+        b.subject = subject;
+        let leaf = b.build();
+        let view = CertView::read(&leaf, &x509kit::Policy::STRICT).unwrap();
+        let nc =
+            x509kit::extvals::NameConstraints::decode(&value, &x509kit::Policy::STRICT).unwrap();
+        let mut state = NameConstraintState::new();
+        state.apply_extension(&nc).unwrap();
+        let verdict = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| state.check(&view)))
+            .expect("a long or deep DN does not panic");
+        assert!(verdict.is_err(), "a DN outside the subtree was accepted");
+    }
+}
+
+fn max_label_name() -> String {
+    format!("{}.example.com", "a".repeat(63))
 }

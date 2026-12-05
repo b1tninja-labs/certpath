@@ -574,13 +574,29 @@ impl<'a> PolicyState<'a> {
 
     /// Process the next certificate of the path: 6.1.3 (d), (e), (f) and, when it is not the target, 6.1.4 (a), (b),
     /// (h), (i), (j). `self_issued` is whether the certificate is self-issued (RFC 5280 6.1); it is read for
-    /// certificates before the target only.
+    /// certificates before the target only. This is [`PolicyState::process_basic`] followed by
+    /// [`PolicyState::prepare_counters`]; the entry point calls the two apart so that 6.1.4 (c) to (g) run between
+    /// them, as in the figure 2 order.
     ///
     /// # Errors
     /// [`Reason::PolicyRequired`] (6.1.3 (f)), [`Reason::PolicyMappingAnyPolicy`] (6.1.4 (a)),
     /// [`Reason::DuplicatePolicy`], [`Reason::PolicyGraphTooLarge`], an extension reading reason, or
     /// [`Reason::PolicyStepOrder`] when called more than `n` times.
     pub fn process(&mut self, cert: &CertView<'a>, self_issued: bool) -> Result<(), PolicyFailure> {
+        self.process_basic(cert, self_issued)?;
+        self.prepare_counters(cert, self_issued)
+    }
+
+    /// 6.1.3 (d), (e), (f) and, when the certificate is not the target, 6.1.4 (a) and (b) (the mappings). Counts one
+    /// certificate; call [`PolicyState::prepare_counters`] for it after 6.1.4 (g).
+    ///
+    /// # Errors
+    /// As for [`PolicyState::process`].
+    pub fn process_basic(
+        &mut self,
+        cert: &CertView<'a>,
+        self_issued: bool,
+    ) -> Result<(), PolicyFailure> {
         if self.processed >= self.n {
             return Err(fail(Step::Policy, Reason::PolicyStepOrder));
         }
@@ -642,6 +658,29 @@ impl<'a> PolicyState<'a> {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// 6.1.4 (h), (i), (j) for the certificate [`PolicyState::process_basic`] last processed: decrement the counters
+    /// (unless self-issued) and lower them by `policyConstraints` and `inhibitAnyPolicy`. Nothing for the target.
+    ///
+    /// # Errors
+    /// An extension reading reason, or [`Reason::PolicyStepOrder`] when no certificate has been processed.
+    pub fn prepare_counters(
+        &mut self,
+        cert: &CertView<'a>,
+        self_issued: bool,
+    ) -> Result<(), PolicyFailure> {
+        if self.processed == 0 {
+            return Err(fail(Step::Policy, Reason::PolicyStepOrder));
+        }
+        if self.processed == self.n {
+            return Ok(());
+        }
+        let constraints = match lookup(cert, oids::POLICY_CONSTRAINTS)? {
+            Some((_, Decoded::PolicyConstraints(pc))) => Some(pc),
+            _ => None,
+        };
         // 6.1.4 (h)
         if !self_issued {
             for c in [

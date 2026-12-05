@@ -1497,9 +1497,158 @@ fn pkits_4_13_name_constraints() {
     assert_eq!(results.len(), 38);
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// An `otherName` of type `id-on-SmtpUTF8Mailbox` (RFC 9598 3, `id-on` is 1.3.6.1.5.5.7.8) whose value is the
+/// `UTF8String` `mailbox`.
+fn smtp(mailbox: &str) -> Vec<u8> {
+    smtp_raw(&tlv(UTF8, mailbox.as_bytes()))
+}
+/// The same type with `value` as the element inside the explicit `[0]`.
+fn smtp_raw(value: &[u8]) -> Vec<u8> {
+    tlv(
+        0xa0,
+        &cat(&[&oid(&[1, 3, 6, 1, 5, 5, 7, 8, 9]), &tlv(0xa0, value)]),
+    )
+}
+
+/// RFC 9598 6: the rfc822Name constraints of 4.2.1.10 (host and domain forms) cover an `SmtpUTF8Mailbox`
+/// subjectAltName by its domain part, the local part (which holds non-ASCII text) being stripped. Both name forms are
+/// tested against the same constraints; a constraint on the otherName itself is still an unsupported form.
 #[test]
-#[ignore = "not implemented: smtp utf8 mailbox is constrained like email"]
 fn smtp_utf8_mailbox_is_constrained_like_email() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let student = "\u{5B66}\u{751F}"; // the local part of RFC 9598 figure 1
+    let at = |host: &str| format!("{student}@{host}");
+    let host_form = [nc_permit(&[mail("example.com")])];
+    // Host form: every mailbox at the host, and no other host or subdomain (RFC 9598 6 paragraph 3).
+    assert_eq!(
+        judge(&host_form, &with_sans(&[smtp(&at("example.com"))])),
+        Ok(())
+    );
+    assert_eq!(
+        judge(&host_form, &with_sans(&[smtp(&at("EXAMPLE.com"))])),
+        Ok(()),
+        "domain labels are lower-cased before the comparison"
+    );
+    assert_eq!(
+        judge(&host_form, &with_sans(&[smtp(&at("sub.example.com"))])),
+        NOT_PERMITTED
+    );
+    assert_eq!(
+        judge(&host_form, &with_sans(&[smtp(&at("example.org"))])),
+        NOT_PERMITTED
+    );
+    // Domain form: the subdomains and not the bare host.
+    let domain_form = [nc_permit(&[mail(".example.com")])];
+    assert_eq!(
+        judge(&domain_form, &with_sans(&[smtp(&at("sub.example.com"))])),
+        Ok(())
+    );
+    assert_eq!(
+        judge(&domain_form, &with_sans(&[smtp(&at("example.com"))])),
+        NOT_PERMITTED
+    );
+    // Excluded subtrees apply, and excluded wins over permitted.
+    let excluded = [nc_exclude(&[mail("example.com")])];
+    assert_eq!(
+        judge(&excluded, &with_sans(&[smtp(&at("example.com"))])),
+        EXCLUDED
+    );
+    assert_eq!(
+        judge(&excluded, &with_sans(&[smtp(&at("example.org"))])),
+        Ok(())
+    );
+    let both = [
+        nc_permit(&[mail(".example.com")]),
+        nc_exclude(&[mail("bad.example.com")]),
+    ];
+    assert_eq!(
+        judge(&both, &with_sans(&[smtp(&at("bad.example.com"))])),
+        EXCLUDED
+    );
+    // The A-label domain of RFC 9598 figure 1, case 2.
+    let alabel = [nc_permit(&[mail("xn--pss25c.example.com")])];
+    assert_eq!(
+        judge(&alabel, &with_sans(&[smtp(&at("xn--pss25c.example.com"))])),
+        Ok(())
+    );
+    // A U-label domain is not an SmtpUTF8Mailbox (3 paragraph 4): malformed once an email constraint applies.
+    assert_eq!(
+        judge(&host_form, &with_sans(&[smtp(&at("\u{533B}.example.com"))])),
+        MALFORMED
+    );
+    // The host is what follows the last `@`: a quoted local part may carry one.
+    let quoted = "\"\u{5B66}@\u{751F}\"@example.com";
+    assert_eq!(judge(&host_form, &with_sans(&[smtp(quoted)])), Ok(()));
+    // Not a mailbox, or a value that is not a UTF8String: malformed, never a pass, under an email constraint.
+    for bad in ["no-at-sign", "@example.com", "\u{5B66}@", "\u{5B66}@a..b"] {
+        assert_eq!(
+            judge(&host_form, &with_sans(&[smtp(bad)])),
+            MALFORMED,
+            "{bad:?}"
+        );
+    }
+    let printable = smtp_raw(&tlv(PRINTABLE, b"student@example.com"));
+    assert_eq!(judge(&host_form, &with_sans(&[printable])), MALFORMED);
+    let empty = smtp_raw(&tlv(UTF8, b""));
+    assert_eq!(judge(&host_form, &with_sans(&[empty])), MALFORMED);
+    // Without an email constraint the name is not examined, and a DNS constraint is no email constraint.
+    let dns_only = [nc_permit(&[dns("example.com")])];
+    assert_eq!(
+        judge(
+            &dns_only,
+            &with_sans(&[dns("a.example.com"), smtp(&at("example.org"))])
+        ),
+        Ok(())
+    );
+    assert_eq!(judge(&[], &with_sans(&[smtp("no-at-sign")])), Ok(()));
+    // An rfc822Name and an SmtpUTF8Mailbox are two names under one constraint: each is tested.
+    assert_eq!(
+        judge(
+            &host_form,
+            &with_sans(&[mail("student@example.com"), smtp(&at("example.com"))])
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        judge(
+            &host_form,
+            &with_sans(&[mail("student@example.com"), smtp(&at("example.org"))])
+        ),
+        NOT_PERMITTED
+    );
+    assert_eq!(
+        judge(
+            &host_form,
+            &with_sans(&[mail("student@example.org"), smtp(&at("example.com"))])
+        ),
+        NOT_PERMITTED
+    );
+    // An email subtree with a minimum is not processed: the name is refused, as an rfc822Name is.
+    let distance = [nc(&[subtree(&mail("example.com"), Some(1), None)], &[])];
+    assert_eq!(
+        judge(&distance, &with_sans(&[smtp(&at("example.com"))])),
+        Err(Reason::NameConstraintBaseDistance)
+    );
+    // A constraint on the otherName itself keeps being an unsupported form (its semantics are not defined here), and
+    // an SmtpUTF8Mailbox name is then refused with every other otherName.
+    let on_other_name = [nc_permit(&[smtp(&at("example.com"))])];
+    assert_eq!(
+        judge(&on_other_name, &with_sans(&[smtp(&at("example.com"))])),
+        UNSUPPORTED
+    );
+    assert_eq!(
+        judge(&on_other_name, &with_sans(&[dns("example.com")])),
+        Ok(())
+    );
+    // The value of any other otherName type is not an email address.
+    let other_type = tlv(
+        0xa0,
+        &cat(&[
+            &oid(&[1, 3, 6, 1, 4, 1, 99999, 5]),
+            &tlv(
+                0xa0,
+                &tlv(UTF8, format!("{student}@example.org").as_bytes()),
+            ),
+        ]),
+    );
+    assert_eq!(judge(&host_form, &with_sans(&[other_type])), Ok(()));
 }

@@ -62,4 +62,6 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |
 | `revocation.md` | CRL checking over caller-supplied CRLs, delta CRLs, the OCSP input records, the choices and gaps |
 | `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |
+| `anchor-constraints.md` | RFC 5937 as the opt-in mapping of an anchor certificate's constraints into the initial inputs |
+| `mutations-inputs.md` | the mutants run against the initial inputs, the anchor mapping, the step order, SmtpUTF8Mailbox, the cost bound and the hostile names |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

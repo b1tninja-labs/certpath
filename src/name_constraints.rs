@@ -26,8 +26,9 @@
 //!   processed (6.1.4 (g)), not when a name of that type appears.
 
 use alloc::vec::Vec;
+use core::cell::Cell;
 use x509kit::extvals::{GeneralSubtree, GeneralSubtrees, NameConstraints};
-use x509kit::{Decoded, GeneralName, Name, oids};
+use x509kit::{Decoded, GeneralName, Name, Policy, oids};
 
 use crate::names::{self, NameError};
 use crate::reader::{CertView, LookupError};
@@ -36,6 +37,12 @@ use crate::result::Reason;
 /// The most subtrees of one type that the state or one extension may hold. Matching costs the number of names times
 /// the number of subtrees, and intersecting two sets costs their product, so this bounds both.
 pub const MAX_SUBTREES: usize = 512;
+
+/// The default budget of name-matching work for one path: one unit for every name tested against one subtree and one
+/// for every pair of subtrees compared while a constraint is folded in. A certificate with 10 000 names tested against
+/// a state of [`MAX_SUBTREES`] subtrees costs 5 million, so this admits a large real path and refuses a hostile one
+/// within a few tens of milliseconds. `Inputs::name_work_limit` replaces it.
+pub const DEFAULT_WORK_LIMIT: u64 = 20_000_000;
 
 /// Why a name or a constraint could not be matched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,11 +79,21 @@ const fn label_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'-' || b == b'_'
 }
 
-/// Non-empty, every label non-empty, every byte a letter, digit, hyphen or underscore (and `*` when allowed).
+/// The longest label (RFC 1035 2.3.4 and 3.1: the length octet holds six bits, so 63 octets).
+const MAX_LABEL: usize = 63;
+/// The longest domain name in text form without a trailing period: RFC 1035 3.1 limits the label octets, their length
+/// octets and the terminating zero octet to 255, which leaves 253 for the text (one length octet per label stands in
+/// for the periods but the first).
+const MAX_NAME: usize = 253;
+
+/// Non-empty, at most [`MAX_NAME`] octets, every label non-empty and at most [`MAX_LABEL`] octets, every byte a
+/// letter, digit, hyphen or underscore (and `*` when allowed).
 fn labels_valid(s: &str, allow_star: bool) -> bool {
     !s.is_empty()
+        && s.len() <= MAX_NAME
         && s.split('.').all(|l| {
             !l.is_empty()
+                && l.len() <= MAX_LABEL
                 && l.bytes()
                     .all(|b| label_byte(b) || (allow_star && b == b'*'))
         })
@@ -402,6 +419,8 @@ pub struct NameConstraintState<'a> {
     distance: u8,
     /// Unsupported forms that some subtree constrained, by `OTHER_NAME` and the like.
     unsupported: u8,
+    /// The work left in the budget (see [`DEFAULT_WORK_LIMIT`]); spent by matching and by folding constraints in.
+    work: Cell<u64>,
 }
 
 impl Default for NameConstraintState<'_> {
@@ -422,7 +441,25 @@ impl<'a> NameConstraintState<'a> {
             dn: Pair::new(),
             distance: 0,
             unsupported: 0,
+            work: Cell::new(DEFAULT_WORK_LIMIT),
         }
+    }
+
+    /// Replace the work budget (what is left of it): [`Reason::NameConstraintLimit`] is returned by the first
+    /// operation that would spend more.
+    pub fn set_work_limit(&mut self, units: u64) {
+        self.work.set(units);
+    }
+
+    /// The work left in the budget.
+    #[must_use]
+    pub fn work_left(&self) -> u64 {
+        self.work.get()
+    }
+
+    /// Spend `units` of the budget, or fail with [`Reason::NameConstraintLimit`] without spending any.
+    fn spend(&self, units: u64) -> Result<(), Reason> {
+        charge(&self.work, units)
     }
 
     /// The state for the inputs `initial-permitted-subtrees` and `initial-excluded-subtrees` (RFC 5280 6.1.1 (h),
@@ -598,12 +635,17 @@ impl<'a> NameConstraintState<'a> {
 
     /// 6.1.4 (g) (1): for every type the batch lists, the permitted set becomes the intersection.
     fn intersect_in(&mut self, batch: &Batch<'a>) -> Result<(), Reason> {
-        narrow(&mut self.dns, &batch.dns, |a, b| Ok(dns_suffix(a, b)))?;
+        let work = &self.work;
+        narrow(&mut self.dns, &batch.dns, work, |a, b| Ok(dns_suffix(a, b)))?;
         // Host and domain forms: `a` is within `b` when `b` is a domain that `a` ends with, or both are the same host.
-        narrow(&mut self.email, &batch.email, |a, b| Ok(host_in_form(a, b)))?;
-        narrow(&mut self.uri, &batch.uri, |a, b| Ok(host_in_form(a, b)))?;
-        narrow(&mut self.ip, &batch.ip, |a, b| Ok(a.within(&b)))?;
-        narrow(&mut self.dn, &batch.dn, |a, b| {
+        narrow(&mut self.email, &batch.email, work, |a, b| {
+            Ok(host_in_form(a, b))
+        })?;
+        narrow(&mut self.uri, &batch.uri, work, |a, b| {
+            Ok(host_in_form(a, b))
+        })?;
+        narrow(&mut self.ip, &batch.ip, work, |a, b| Ok(a.within(&b)))?;
+        narrow(&mut self.dn, &batch.dn, work, |a, b| {
             names::dn_within(a, b).map_err(name_reason)
         })
     }
@@ -676,7 +718,14 @@ impl<'a> NameConstraintState<'a> {
         match name {
             Candidate::Dn(n) => {
                 self.refuse_distance(NameKind::DirectoryName)?;
-                verdict(&self.dn, pass, |s| {
+                // A comparison reads at most every RDN of the name: charge them for each subtree to be tried.
+                let tried = match pass {
+                    Pass::Permitted => self.dn.permitted.as_ref().map_or(0, Vec::len),
+                    Pass::Excluded => self.dn.excluded.len(),
+                };
+                let rdns = n.rdns().count() as u64;
+                self.spend(rdns.saturating_mul(tried as u64))?;
+                verdict(&self.dn, pass, &self.work, |s| {
                     names::dn_within(n, s).map_err(name_reason)
                 })
             }
@@ -688,7 +737,7 @@ impl<'a> NameConstraintState<'a> {
                 if !labels_valid(s, true) {
                     return Err(Reason::NameMalformed);
                 }
-                verdict(&self.dns, pass, |c| Ok(dns_suffix(s, c)))
+                verdict(&self.dns, pass, &self.work, |c| Ok(dns_suffix(s, c)))
             }
             Candidate::Email(s) => {
                 self.refuse_distance(NameKind::Email)?;
@@ -696,7 +745,19 @@ impl<'a> NameConstraintState<'a> {
                     return Ok(());
                 }
                 let host = rfc822_host(s).map_err(reason_of)?;
-                verdict(&self.email, pass, |c| Ok(host_in(host, c)))
+                verdict(&self.email, pass, &self.work, |c| Ok(host_in(host, c)))
+            }
+            Candidate::SmtpUtf8(mailbox) => {
+                // RFC 9598 6: the rfc822Name constraints cover the host of an `SmtpUTF8Mailbox`, compared after the
+                // local part is stripped. A constraint on `otherName` (never defined here) refuses the name, as it
+                // refuses every other `otherName`.
+                self.test(Candidate::Unsupported(OTHER_NAME), pass)?;
+                self.refuse_distance(NameKind::Email)?;
+                if !self.email.constrained() {
+                    return Ok(());
+                }
+                let host = rfc822_host(mailbox.ok_or(Reason::NameMalformed)?).map_err(reason_of)?;
+                verdict(&self.email, pass, &self.work, |c| Ok(host_in(host, c)))
             }
             Candidate::Uri(s) => {
                 self.refuse_distance(NameKind::Uri)?;
@@ -704,7 +765,7 @@ impl<'a> NameConstraintState<'a> {
                     return Ok(());
                 }
                 let host = uri_host(s).map_err(reason_of)?;
-                verdict(&self.uri, pass, |c| Ok(host_in(host, c)))
+                verdict(&self.uri, pass, &self.work, |c| Ok(host_in(host, c)))
             }
             Candidate::Ip(a) => {
                 self.refuse_distance(NameKind::Ip)?;
@@ -714,7 +775,7 @@ impl<'a> NameConstraintState<'a> {
                 if !matches!(a.len(), 4 | 16) {
                     return Err(Reason::NameMalformed);
                 }
-                verdict(&self.ip, pass, |c| Ok(c.contains(a)))
+                verdict(&self.ip, pass, &self.work, |c| Ok(c.contains(a)))
             }
             Candidate::Unsupported(bit) => {
                 if self.unsupported & bit == 0 {
@@ -764,6 +825,9 @@ enum Candidate<'a> {
     Dn(Name<'a>),
     Dns(&'a str),
     Email(&'a str),
+    /// An `otherName` of type `id-on-SmtpUTF8Mailbox` (RFC 9598 3): the mailbox, or `None` when its value does not
+    /// decode (malformed once an email constraint applies).
+    SmtpUtf8(Option<&'a str>),
     Uri(&'a str),
     Ip(&'a [u8]),
     /// A form that is not processed, with its bit.
@@ -778,7 +842,10 @@ impl<'a> Candidate<'a> {
             GeneralName::Uri(s) => Self::Uri(s),
             GeneralName::IpAddress(a) => Self::Ip(a),
             GeneralName::DirectoryName(n) => Self::Dn(n),
-            GeneralName::OtherName { .. } => Self::Unsupported(OTHER_NAME),
+            GeneralName::OtherName { .. } => match name.smtp_utf8_mailbox(&Policy::STRICT) {
+                Some(mailbox) => Self::SmtpUtf8(mailbox.ok()),
+                None => Self::Unsupported(OTHER_NAME),
+            },
             GeneralName::X400Address(_) => Self::Unsupported(X400),
             GeneralName::EdiPartyName(_) => Self::Unsupported(EDI_PARTY),
             GeneralName::RegisteredId(_) => Self::Unsupported(REGISTERED_ID),
@@ -792,6 +859,7 @@ impl<'a> Candidate<'a> {
 fn verdict<T: Copy>(
     pair: &Pair<T>,
     pass: Pass,
+    work: &Cell<u64>,
     mut inside: impl FnMut(T) -> Result<bool, Reason>,
 ) -> Result<(), Reason> {
     match pass {
@@ -799,6 +867,8 @@ fn verdict<T: Copy>(
             let Some(set) = &pair.permitted else {
                 return Ok(());
             };
+            // At worst every subtree is tried: charge that, plus one for the name itself.
+            charge(work, 1 + set.len() as u64)?;
             for &subtree in set {
                 if inside(subtree)? {
                     return Ok(());
@@ -807,6 +877,7 @@ fn verdict<T: Copy>(
             Err(Reason::NameNotPermitted)
         }
         Pass::Excluded => {
+            charge(work, 1 + pair.excluded.len() as u64)?;
             for &subtree in &pair.excluded {
                 if inside(subtree)? {
                     return Err(Reason::NameExcluded);
@@ -822,6 +893,7 @@ fn verdict<T: Copy>(
 fn narrow<T: Copy>(
     pair: &mut Pair<T>,
     new: &[T],
+    work: &Cell<u64>,
     mut within: impl FnMut(T, T) -> Result<bool, Reason>,
 ) -> Result<(), Reason> {
     if new.is_empty() {
@@ -831,6 +903,8 @@ fn narrow<T: Copy>(
         pair.permitted = Some(new.to_vec());
         return Ok(());
     };
+    // Both loops below compare every old subtree with every new one at worst: charge the product up front.
+    charge(work, 2 * (old.len() as u64) * (new.len() as u64))?;
     let mut out: Vec<T> = Vec::new();
     for &a in &old {
         for &b in new {
@@ -854,6 +928,17 @@ fn narrow<T: Copy>(
     }
     pair.permitted = Some(out);
     Ok(())
+}
+
+/// Spend `units` of `work`, or fail with [`Reason::NameConstraintLimit`].
+fn charge(work: &Cell<u64>, units: u64) -> Result<(), Reason> {
+    if let Some(left) = work.get().checked_sub(units) {
+        work.set(left);
+        Ok(())
+    } else {
+        work.set(0);
+        Err(Reason::NameConstraintLimit)
+    }
 }
 
 fn widen<T>(excluded: &mut Vec<T>, new: Vec<T>) -> Result<(), Reason> {

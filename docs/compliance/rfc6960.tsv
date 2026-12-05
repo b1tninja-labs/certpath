@@ -1,0 +1,36 @@
+id	level	role	statement	status	test	note
+RFC6960§2.2¶1	MUST	OCSP client	Clients support the basic response type.	ok	ocsp::only_the_basic_response_type_is_read;ocsp::a_good_response_signed_by_the_issuer_gives_the_record	
+RFC6960§2.2¶2	MUST	OCSP client	A definitive response is signed by the issuing CA, a trusted responder, or a responder designated by the CA.	ok	ocsp::the_issuer_signs_by_name_or_by_key_hash;ocsp::a_delegated_responder_needs_every_condition_of_the_rfc;ocsp::a_signature_that_does_not_verify_is_refused	
+RFC6960§2.2¶26	MUST	OCSP responder	A revoked answer for a non-issued certificate carries the extended revoked definition extension.	na		OCSP responder behaviour
+RFC6960§2.2¶27	MUST	OCSP responder	That answer's reason is certificateHold.	na		OCSP responder behaviour
+RFC6960§2.2¶28	MUST	OCSP responder	That answer's revocationTime is 1970-01-01.	na		OCSP responder behaviour
+RFC6960§2.2¶29	MUST NOT	OCSP responder	That answer has no CRL reference or entry extensions.	na		OCSP responder behaviour
+RFC6960§2.6¶1	MUST	OCSP responder	A delegation certificate is issued directly to the responder by the CA.	ok	ocsp::the_responder_certificate_must_be_signed_by_the_issuer_key	checked on the client side
+RFC6960§3.1¶1	SHALL	certificate issuer	CAs can include authorityInfoAccess in certificates that OCSP can check.	na		CA capability
+RFC6960§3.1¶2	MUST	certificate issuer	A CA that supports OCSP can put a URI access location with id-ad-ocsp.	na		CA capability
+RFC6960§3.2¶2	SHALL	OCSP client	The certificate in the response is the one the request asked about.	ok	ocsp::the_certid_must_match_hash_name_key_and_serial	
+RFC6960§3.2¶3	SHALL	OCSP client	The signature on the response is valid.	ok	ocsp::a_signature_that_does_not_verify_is_refused;ocsp::the_signature_covers_the_exact_response_data_octets	
+RFC6960§3.2¶4	SHALL	OCSP client	The signer's identity matches the intended recipient of the request.	ok	ocsp::the_certificate_checked_must_be_the_issuers;ocsp::a_response_names_the_signer_it_was_signed_by	the response is accepted only for the issuer the caller names
+RFC6960§3.2¶5	SHALL	OCSP client	thisUpdate is sufficiently recent.	ok	ocsp::without_next_update_the_callers_max_age_decides	the caller's max_age decides when no nextUpdate is given
+RFC6960§3.2¶6	SHALL	OCSP client	When available, nextUpdate is greater than the current time.	partial	ocsp::the_window_is_this_update_through_next_update_inclusive	certpath accepts a time equal to nextUpdate (4.2.2.1 calls only an earlier nextUpdate unreliable); the two texts differ by one instant, not decided by the owner
+RFC6960§4.1.2¶2	MUST	OCSP client	Unrecognised request or response extensions are ignored unless critical and not understood.	ok	ocsp::a_critical_extension_that_is_not_understood_is_refused	
+RFC6960§4.1.2¶3	SHALL	OCSP requestor	A signed request names its requestor.	na		certpath builds no request
+RFC6960§4.2.1¶8	SHALL	OCSP client	Clients can receive and process the basic response type.	ok	ocsp::only_the_basic_response_type_is_read	
+RFC6960§4.2.1¶9	SHALL	OCSP client	The response value is the DER encoding of BasicOCSPResponse.	ok	ocsp::the_encoding_must_be_exactly_der	
+RFC6960§4.2.1¶11	SHALL	OCSP client	The signature is computed over the hash of the DER of ResponseData.	ok	ocsp::the_signature_covers_the_exact_response_data_octets	the verifier receives the exact ResponseData octets
+RFC6960§4.2.2.1¶2	SHOULD	OCSP client	A response with a nextUpdate in the past, or a thisUpdate in the future, is unreliable.	ok	ocsp::the_window_is_this_update_through_next_update_inclusive	
+RFC6960§4.2.2.2¶1	MUST	certificate issuer	The CA signs responses itself or delegates that authority explicitly.	ok	ocsp::the_issuer_signs_by_name_or_by_key_hash;ocsp::a_delegated_responder_needs_every_condition_of_the_rfc	
+RFC6960§4.2.2.2¶4	SHALL	OCSP client	Delegation is shown by id-kp-OCSPSigning in the responder certificate, issued directly by the CA of the request.	ok	ocsp::a_delegated_responder_needs_every_condition_of_the_rfc	
+RFC6960§4.2.2.2¶5	MUST	OCSP client	A delegation certificate counts only when it and the certificate checked were signed by the same key.	ok	ocsp::the_delegation_and_the_certificate_checked_share_the_issuers_key	
+RFC6960§4.2.2.2¶8	MUST	OCSP client	The id-kp-OCSPSigning use is enforced; a response is rejected unless its signer is locally configured, the CA itself, or a delegate of the CA.	ok	ocsp::a_delegated_responder_needs_every_condition_of_the_rfc;ocsp::openssl_refuses_these_responders_and_so_does_certpath	
+RFC6960§4.2.2.2.1¶2	SHALL	OCSP client	The ocsp-nocheck extension, value NULL, lets a client trust a responder for its certificate's lifetime.	ok	ocsp::a_delegated_responder_without_nocheck_is_refused_unless_the_caller_accepts_it	
+RFC6960§4.2.2.3¶2	MUST	OCSP client	The response data version is v1.	ok	ocsp::the_response_data_version_is_v1_and_v1_is_not_encoded	
+RFC6960§4.2.2.3¶9	MUST	OCSP client	The responder identifier corresponds to the certificate that signed the response.	ok	ocsp::a_response_names_the_signer_it_was_signed_by	
+RFC6960§4.2.2.3¶16	MUST	OCSP responder	A response holds a SingleResponse for each certificate in the request.	ok	ocsp::the_single_response_for_the_certificate_is_the_one_used	client side: the answer used is the one for the certificate checked; none means no record
+RFC6960§4.3¶1	SHALL	OCSP client	Clients process RSA with SHA-256 signed responses and should process RSA with SHA-1 and DSA with SHA-1.	partial	certpath-tlskit/ocsp::real_signatures_and_hashes_accept_what_openssl_made	signature algorithms belong to the caller's verifier; the tlskit adapter maps RSA PKCS1 and ECDSA, not DSA (D4)
+RFC6960§4.4.3¶4	SHALL	OCSP client	Clients can receive and process the basic response type.	ok	ocsp::only_the_basic_response_type_is_read	
+RFC6960§4.4.8¶2	MUST	OCSP responder	The extended revoked definition extension appears in the response for a non-issued revoked answer, in responseExtensions only.	na		OCSP responder behaviour; a client understands the extension (ocsp::a_critical_extension_that_is_not_understood_is_refused)
+RFC6960§4.4.8¶5	SHALL	OCSP responder	The extended revoked definition value is NULL and the extension is not critical.	na		OCSP responder behaviour
+RFC6960§5.1.1¶3	MUST	OCSP requestor	A client accepts any signing algorithm it preferred in the request.	na		certpath builds no request
+RFC6960§B.2¶23	STEP	OCSP client	ResponseData: version DEFAULT v1, responderID, producedAt, responses, optional response extensions.	ok	ocsp::the_response_data_version_is_v1_and_v1_is_not_encoded;ocsp::explicit_wrappers_hold_exactly_one_element	
+RFC6960§B.2¶26	STEP	OCSP client	SingleResponse: certID, certStatus, thisUpdate, optional nextUpdate and single extensions.	ok	ocsp::good_revoked_and_unknown_become_the_three_statuses;ocsp::times_must_be_generalized_time_by_tag	

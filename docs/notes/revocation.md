@@ -59,6 +59,12 @@ mask union. After the certificate's DPs, the assumed DP of paragraph 35 over eve
   verdict of a CRL that is current at that time.
 - **`noRevAvail` and `ocsp-nocheck` skip** (RFC 9608 4) only when the value is the DER NULL and the certificate is not a CA
   by its basicConstraints (9608 2: MUST NOT be in a CA certificate).
+- **`noRevAvail` misuse** (RFC 9608 3, 2026-12-05): a certificate that carries `noRevAvail` (value NULL) and is a CA, or carries
+  cRLDistributionPoints, freshestCRL or an `id-ad-ocsp` access method, is invalid: `Step::Revocation`,
+  `Reason::NoRevAvailMisused`, before the caller's lookup is asked. Read through x509kit's profile lint
+  (`NoRevAvailInCa`, `NoRevAvailWithRevocationInfo`); an extension the lint cannot decode beside `noRevAvail` counts as
+  misuse, since the lint cannot say what it was. Until then only the CA case was refused the skip, and the pointer cases
+  were skipped. `ocsp-nocheck` is not subject to RFC 9608 3 and keeps the old rule (a CA is checked as usual).
 - **Name comparison** is the crate's `names` module (ASCII subset; anything else is "not the same", so the CRL is not
   applicable). General names other than directory names are compared by identical content (5.2.5 paragraph 5 says the
   certificate and the CRL use the identical encoding).

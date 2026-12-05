@@ -116,3 +116,18 @@ unused-bits octet, the rule the code follows).
 | RFC 9919 §3.2, §4, §5 | 250-488 | lightweight profile: SHA-256 and SHA-1 CertID twins, byKey responders, nextUpdate required, nonce fallback to time |
 
 **Unread:** RFC 6960 §4.4.4 to §4.4.9; RFC 8954; RFC 9919 §3.1, §6 to §8.
+
+## Conformance matrix (2026-12-05, `docs/compliance`, `docs/notes/compliance.md`)
+
+Every document below was checked with `rfc_info` on 2026-12-05 and read with `rfc_read` view `normative` (every paragraph with an
+RFC 2119 keyword, whole document), with the plain text of the sections listed after it.
+
+| Document | Read for the matrix | Status |
+|---|---|---|
+| RFC 5280 | whole document, normative view; plain text of §6.1.3, §6.1.4, §6.1.5, §6.1.6, §6.2 and §6.3 | current; updated by RFC 10007, 6818, 8398 (obsolete), 8399 (obsolete), 9549, 9598, 9608, 9618, 9925; 7 errata verified |
+| RFC 6818 | normative view | current, updates RFC 5280; 1 erratum verified |
+| RFC 8398 and RFC 8399 | status only | **obsolete**, by RFC 9598 and RFC 9549; never tabulated |
+| RFC 9549, RFC 9598, RFC 9608, RFC 9618, RFC 9925, RFC 10007 | normative view; RFC 9608 §4 as plain text | current, each updates RFC 5280 |
+| RFC 5937 | normative view | informational, current |
+| RFC 9525 | normative view; plain text of §6.3 and §6.4 | current, obsoletes RFC 6125 |
+| RFC 6960 | normative view; plain text of §3.2 and §4.2.2.2 | current; updated by RFC 8954 and RFC 9654 |

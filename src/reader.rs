@@ -102,6 +102,13 @@ impl<'a> CertView<'a> {
         self.cert.tbs.spki
     }
 
+    /// The departures from the RFC 5280 profile that x509kit's lint reports for this certificate, decoded under this
+    /// view's policy. A report, not a verdict: the callers in this crate pick the findings that bind a validator.
+    #[must_use]
+    pub fn profile_findings(&self) -> x509kit::profile::Findings {
+        x509kit::profile::lint_with(&self.cert, &self.policy)
+    }
+
     /// The extension list x509kit holds, for the iteration the caller wants.
     #[must_use]
     pub const fn extensions(&self) -> x509kit::Extensions<'a> {

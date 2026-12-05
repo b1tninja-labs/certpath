@@ -1582,3 +1582,135 @@ fn a_crl_signed_with_id_alg_unsigned_is_never_used() {
         Assessment::Undetermined(Cause::NoApplicableCrl)
     );
 }
+
+/// A CRL number or base number of up to 20 octets as a CRL extension pair: `(crlNumber, deltaCRLIndicator)`.
+fn big_number_exts(number: &[u8], base: Option<&[u8]>) -> Vec<Vec<u8>> {
+    use crl_builder::{ID_CE_CRL_NUMBER, ID_CE_DELTA_CRL_INDICATOR, aki, big_int};
+    let mut exts = vec![aki(1), ext(ID_CE_CRL_NUMBER, false, &big_int(number))];
+    if let Some(b) = base {
+        exts.push(ext(ID_CE_DELTA_CRL_INDICATOR, true, &big_int(b)));
+    }
+    exts
+}
+
+/// RFC 5280 5.2.3 paragraph 4 and Appendix B paragraph 3: CRL verifiers handle CRL numbers up to 20 octets. The numbers
+/// are compared as integers, not as 64-bit values, and a longer number is the larger one.
+#[test]
+fn crl_numbers_of_twenty_octets_are_compared_as_integers() {
+    let mut w = delta_world();
+    let root = w.root_crl();
+    let short = [0x7f_u8; 19];
+    let mut long_low = [0u8; 20];
+    long_low[0] = 0x01;
+    let mut long_high = long_low;
+    long_high[19] = 0x01;
+    let numbered = |number: &[u8], base: Option<&[u8]>, reason: u8| {
+        let mut b = leaf_crl().entry(Entry::new(LEAF_SERIAL).reason(reason));
+        b.exts = big_number_exts(number, base);
+        b
+    };
+    let complete = w.sign(&numbered(&short, None, 6), INT_KEY);
+    let held = Assessment::Revoked(CrlReason::CertificateHold);
+    // The delta is numbered above the complete CRL (a 20-octet number against a 19-octet one) and names it as its base.
+    let release = w.sign(&numbered(&long_low, Some(&short), 8), INT_KEY);
+    assert_eq!(
+        w.leaf(&by_ca(&[&root, &complete, &release]), same),
+        Assessment::NotRevoked
+    );
+    // A base number above the complete CRL's number (long against short, then high against low) is not combined.
+    let base_above = w.sign(&numbered(&long_high, Some(&long_low), 8), INT_KEY);
+    assert_eq!(w.leaf(&by_ca(&[&root, &complete, &base_above]), same), held);
+    let complete_long = w.sign(&numbered(&long_low, None, 6), INT_KEY);
+    let base_above = w.sign(&numbered(&long_high, Some(&long_high), 8), INT_KEY);
+    assert_eq!(
+        w.leaf(&by_ca(&[&root, &complete_long, &base_above]), same),
+        held
+    );
+    // Two octets that differ only in the last place still order the numbers.
+    let release_high = w.sign(&numbered(&long_high, Some(&long_low), 8), INT_KEY);
+    assert_eq!(
+        w.leaf(&by_ca(&[&root, &complete_long, &release_high]), same),
+        Assessment::NotRevoked
+    );
+}
+
+/// A version 1 CRL (no `version`, no extensions) by `issuer` listing `serials`, signed by `signer_key` in the table.
+fn v1_crl(w: &mut World, issuer: &[u8], serials: &[u64], signer_key: u8) -> Vec<u8> {
+    let alg = CrlBuilder::sig_alg();
+    let entries: Vec<Vec<u8>> = serials
+        .iter()
+        .map(|s| {
+            common::seq(&[
+                &crl_builder::big_int(&s.to_be_bytes()),
+                &common::utc("261101000000Z"),
+            ])
+        })
+        .collect();
+    let refs: Vec<&[u8]> = entries.iter().map(Vec::as_slice).collect();
+    let revoked = if serials.is_empty() {
+        Vec::new()
+    } else {
+        common::seq(&refs)
+    };
+    let (this_update, next_update) = (common::utc("261101000000Z"), common::utc("271101000000Z"));
+    let tbs = common::seq(&[&alg, issuer, &this_update, &next_update, &revoked]);
+    let mut sig = vec![0u8];
+    sig.extend([0xCC; 64]);
+    let der = common::seq(&[&tbs, &alg, &common::tlv(0x03, &sig)]);
+    let read = x509kit::crl::read_crl(&der).expect("the version 1 CRL reads");
+    w.sv.crl.insert(
+        read.tbs_cert_list.to_vec(),
+        (read.signature_value.data().to_vec(), spki(signer_key)),
+    );
+    der
+}
+
+/// RFC 5280 5 paragraph 10: applications that support CRLs are REQUIRED to process version 1 and version 2 complete
+/// CRLs that cover all certificates of one CA.
+#[test]
+fn a_version_1_complete_crl_is_processed() {
+    let mut w = World::new(vec![]);
+    let root = w.root_crl();
+    let clean = v1_crl(&mut w, &cn("Int"), &[], INT_KEY);
+    assert_eq!(
+        w.leaf(&by_ca(&[&root, &clean]), same),
+        Assessment::NotRevoked
+    );
+    let listed = v1_crl(&mut w, &cn("Int"), &[99, LEAF_SERIAL], INT_KEY);
+    assert_eq!(
+        w.leaf(&by_ca(&[&root, &listed]), same),
+        Assessment::Revoked(CrlReason::Unspecified)
+    );
+    // A version 1 CRL signed by the wrong key proves nothing.
+    let forged = v1_crl(&mut w, &cn("Int"), &[], ROOT_KEY);
+    assert_ne!(
+        w.leaf(&by_ca(&[&root, &forged]), same),
+        Assessment::NotRevoked
+    );
+}
+
+/// RFC 5280 5.1.1.2 paragraph 2 and 5.1.2.2 paragraph 2: the CRL's outer `signatureAlgorithm` equals the `signature`
+/// field of `tbsCertList`. A CRL whose two differ is not used, so the certificate it lists nobody on is not cleared.
+#[test]
+fn a_crl_whose_two_signature_algorithms_differ_is_not_used() {
+    let mut w = World::new(vec![]);
+    let root = w.root_crl();
+    let crl = leaf_crl();
+    let outer = common::seq(&[&common::oid(&[1, 2, 840, 10045, 4, 3, 2])]);
+    let mut sig = vec![0u8];
+    sig.extend(&crl.signature);
+    let der = common::seq(&[&crl.tbs(), &outer, &common::tlv(0x03, &sig)]);
+    if let Ok(read) = x509kit::crl::read_crl(&der) {
+        w.sv.crl.insert(
+            read.tbs_cert_list.to_vec(),
+            (read.signature_value.data().to_vec(), spki(INT_KEY)),
+        );
+    }
+    assert_ne!(w.leaf(&by_ca(&[&root, &der]), same), Assessment::NotRevoked);
+    // The same CRL with agreeing algorithms clears the certificate.
+    let good = w.sign(&leaf_crl(), INT_KEY);
+    assert_eq!(
+        w.leaf(&by_ca(&[&root, &good]), same),
+        Assessment::NotRevoked
+    );
+}

@@ -1,0 +1,35 @@
+id	level	role	statement	status	test	note
+RFC9525§2¶8	MUST	protocol specification	A protocol specification states which service identifiers are mandatory to implement.	na		applies to specification authors
+RFC9525§2¶9	MUST NOT	relying party	The Common Name RDN is never used to identify a service.	ok	hostname::subject_common_name_is_never_a_fallback	
+RFC9525§2¶10	MUST NOT	relying party	Other subject RDNs are never used to identify a service.	ok	hostname::subject_common_name_is_never_a_fallback	
+RFC9525§3¶2	MAY	protocol specification	A specification may allow only one identifier type.	na		applies to specification authors
+RFC9525§3¶3	MUST	protocol specification	A technology that does not use DNS SRV records says SRV-ID is not supported.	na		applies to specification authors
+RFC9525§3¶4	MUST	protocol specification	A technology that does not use URIs to identify services says URI-ID is not supported.	na		applies to specification authors
+RFC9525§3¶5	MUST	protocol specification	A technology that disallows wildcards in presented identifiers says so.	na		applies to specification authors; hostname::verify has the wildcard rule built in and no switch
+RFC9525§4.1¶2	MUST	certificate issuer	A service certificate includes at least one identifier, a DNS-ID as the interoperable baseline, SRV-ID and URI-ID where the technology asks.	na		certificate issuer profile; the verifier reads whatever the certificate presents
+RFC9525§5¶1	SHOULD	service provider	Service providers request certificates with every identifier type their service type needs.	na		service provider advice
+RFC9525§5¶2	SHOULD	service provider	Service providers request as few identifiers as identify a single service.	na		service provider advice
+RFC9525§5¶3	SHOULD	service provider	A single-service certificate has DNS-ID or IP-ID values, or SRV-ID or URI-ID values that limit its scope.	na		service provider advice
+RFC9525§5¶4	SHOULD	service provider	A certificate for any application service type has only DNS-IDs or IP-IDs.	na		service provider advice
+RFC9525§5¶5	SHOULD	service provider	Several certificates, not one with several SRV-IDs or URI-IDs, limit the applicability of per-service certificates.	na		service provider advice
+RFC9525§6.1.1¶1	MUST	relying party	The client builds its reference identifiers independently of the identifiers the server presents.	ok	hostname::reference_identifiers_are_caller_inputs	the reference is an argument of the verifier; nothing is read from the certificate to build one
+RFC9525§6.1.1¶5	MUST NOT	relying party	Intermediate values such as DNS resolution results are never treated as reference identifiers.	na		the caller builds the reference; the crate resolves nothing
+RFC9525§6.1.1¶7	MUST	relying party	The client builds its reference list from FQDNs or IP addresses plus an optional service type by the listed rules.	ok	hostname::reference_identifiers_are_caller_inputs	DNS-ID, IP-ID, SRV-ID and URI-ID constructors exist
+RFC9525§6.1.1¶8	SHOULD	relying party	The reference is a URI-ID or SRV-ID where the service type uses those, an IP-ID for an address, else a DNS-ID.	na		the caller's choice of reference type; all four exist
+RFC9525§6.2¶1	SHOULD	relying party	The search stops at the first presented identifier that matches a reference.	ok	hostname::outcome_is_the_matched_reference_or_a_mismatch	
+RFC9525§6.2¶3	MUST	relying party	A DNS-ID is used directly as the DNS name; an IP-ID matches an iPAddress exactly; SRV-ID and URI-ID split into a domain and a service type.	ok	hostname::ip_id_is_an_octet_for_octet_match_with_san_ipaddress;hostname::srv_and_uri_ids_match_with_their_service_type	a URI with an IP-address host is not matched against an IP-ID (the caller builds an IP-ID)
+RFC9525§6.2¶4	MUST	relying party	The DNS name, IP address and service type of a reference all have to match.	ok	hostname::srv_and_uri_ids_match_with_their_service_type;hostname::ip_id_is_an_octet_for_octet_match_with_san_ipaddress	
+RFC9525§6.3¶2	MUST	relying party	A non-internationalised DNS name is compared label by label, case-insensitively in ASCII.	ok	hostname::dns_id_matches_label_by_label_case_insensitively	
+RFC9525§6.3¶3	MUST	relying party	U-labels in the reference are converted to A-labels before comparison; A-labels compare as case-insensitive ASCII.	deviation	hostname::dns_id_matches_label_by_label_case_insensitively	D9: the crate converts no U-label; a reference with one is refused and the caller converts (backlog B2)
+RFC9525§6.3¶4	MUST	relying party	A presented wildcard identifier matches when it has one wildcard and it is the whole left-most label.	ok	hostname::wildcard_is_left_most_whole_label_and_one_label	
+RFC9525§6.3¶6	MUST	relying party	A presented identifier that fails the wildcard requirements is invalid and ignored.	ok	hostname::wildcard_is_left_most_whole_label_and_one_label	
+RFC9525§6.5¶2	MUST	relying party	A service type is combined only with the domain of its own SRV-ID or URI-ID.	ok	hostname::srv_and_uri_ids_match_with_their_service_type	
+RFC9525§6.5¶3	MUST	relying party	An SRV-ID service name matches case-insensitively.	ok	hostname::srv_and_uri_ids_match_with_their_service_type	
+RFC9525§6.5¶4	MUST	relying party	A URI-ID scheme matches case-insensitively.	ok	hostname::srv_and_uri_ids_match_with_their_service_type	
+RFC9525§6.6¶1	MUST	relying party	On a match the matched reference identifier is the validated identity.	ok	hostname::outcome_is_the_matched_reference_or_a_mismatch	
+RFC9525§6.6¶2	MUST	relying party	With no match the client follows the paragraphs that follow.	ok	hostname::outcome_is_the_matched_reference_or_a_mismatch	a typed mismatch error
+RFC9525§6.6¶3	MUST NOT	relying party	An automated client terminates on a mismatch and does not disable the check by default.	ok	hostname::outcome_is_the_matched_reference_or_a_mismatch	nothing in the crate turns the check off
+RFC9525§6.6¶4	SHOULD	relying party	A client directly controlled by a person tells the user and terminates the attempt.	na		no user interface
+RFC9525§6.6¶5	SHOULD NOT	relying party	Ad hoc pinning does not restrict future connections to the pinned certificate alone.	na		application policy
+RFC9525§7.2¶1	MUST	relying party	A URI-ID needs a scheme and a host that matches reg-name; any other URI entry is not a URI-ID and is ignored.	ok	hostname::srv_and_uri_ids_match_with_their_service_type	
+RFC9525§7.6¶2	SHOULD	relying party	A client with several reference types makes sure the issuing CAs are constrained for each.	na		caller policy; name constraints are available in the path validator

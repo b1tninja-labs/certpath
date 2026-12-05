@@ -41,7 +41,7 @@ flipping its rows in the same change.
 | `hostname` | RFC 9525 section 6 | M9 |
 | `conformance`, `robustness`, `build` | corpora, sweeps, bounds, dependency checks (tests only) | M10, M1 |
 
-The test files `roadmap_rows`, `nostd` and `docs_sync` are live spine tests; `smoke` is the scaffold's.
+The test files `roadmap_rows`, `nostd`, `docs_sync` and `compliance_sync` are live spine tests (`compliance_sync` checks `docs/compliance/*.tsv`, the conformance matrix, against the suite); `compliance` holds the tests the matrix added and the stubs of its open rows (`ROADMAP.md` M11); `smoke` is the scaffold's.
 
 ## Notes
 
@@ -73,3 +73,5 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `ocsp.md` | RFC 6960 response checking: `src/ocsp.rs`, the choices and gaps |
 | `mutations-ocsp.md` | the mutants run against the OCSP tests |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |
+| `compliance.md` | the 2026-12-05 conformance matrix: how it was read, what it measured and what it found |
+| `mutations-compliance.md` | the mutants run against the matrix tests and the sync checker, and what each did |

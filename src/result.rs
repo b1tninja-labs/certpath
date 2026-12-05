@@ -86,6 +86,8 @@ pub enum Reason {
     Revoked,
     /// The caller's lookup could not tell.
     RevocationUnknown,
+    /// The certificate carries `noRevAvail` and is a CA, or also points at revocation information (RFC 9608 3).
+    NoRevAvailMisused,
     /// The issuer is not the working issuer name.
     IssuerMismatch,
     /// A name comparison needs preparation tables this crate does not have, or a value is malformed.
@@ -231,6 +233,10 @@ pub fn validate<'a>(
                 },
             )
         })?;
+        // RFC 9608 3: noRevAvail in a CA certificate or beside revocation pointers makes the certificate invalid.
+        if revocation::no_rev_avail_misused(&cert) {
+            return Err(err(Step::Revocation, i, Reason::NoRevAvailMisused));
+        }
         // 6.1.3 (a) (3), skipped by RFC 9608 4 for a certificate with noRevAvail or ocsp-nocheck.
         if !revocation::skips_status_check(&cert) {
             match revocation.status(i, &cert, inputs.time) {

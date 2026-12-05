@@ -113,11 +113,17 @@ fn norevavail_and_ocsp_nocheck_skip_the_status_check() {
         let (r, asked) = run_scripted(&int, &bad, revoked.clone());
         assert_eq!(r.unwrap_err().reason, Reason::Revoked, "{arcs:?}");
         assert_eq!(asked, vec![0, 1]);
-        // A CA certificate must not carry noRevAvail (RFC 9608 2): the skip is not honoured for one.
+        // A CA certificate must not carry noRevAvail (RFC 9608 2): the skip is not honoured for one. For
+        // noRevAvail the certificate is invalid (RFC 9608 3; `compliance::no_rev_avail_in_a_ca_or_beside_revocation_pointers_is_invalid`),
+        // so the lookup is not asked; for ocsp-nocheck the certificate is checked as usual.
         let (int, leaf) = chain_with_leaf_exts(vec![], vec![ext(arcs, false, &null_value())]);
         let (r, asked) = run_scripted(&int, &leaf, vec![Status::Revoked, Status::NotRevoked]);
         assert_eq!(r.unwrap_err().index, 0, "{arcs:?}");
-        assert_eq!(asked, vec![0]);
+        if arcs == crl_builder::ID_CE_NO_REV_AVAIL {
+            assert_eq!(asked, Vec::<usize>::new());
+        } else {
+            assert_eq!(asked, vec![0]);
+        }
     }
 }
 

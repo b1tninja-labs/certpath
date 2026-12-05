@@ -117,6 +117,29 @@ impl OcspRecord<'_> {
 /// 4.2.2.2.1, B.1; RFC 5280 4.2.2, A.1 for the arcs).
 pub const ID_PKIX_OCSP_NOCHECK: &[u64] = &[1, 3, 6, 1, 5, 5, 7, 48, 1, 5];
 
+/// RFC 9608 3: a certificate that carries `noRevAvail` and is a CA, or also carries a CRL distribution points, a
+/// freshest CRL or an authority information access with an OCSP access method, "is invalid" for the relying party.
+///
+/// Read through x509kit's profile lint (`NoRevAvailInCa`, `NoRevAvailWithRevocationInfo`). A certificate that has
+/// `noRevAvail` and an extension the lint could not decode is treated the same way, because the lint cannot tell
+/// whether the undecodable extension is one of those. A certificate without `noRevAvail`, and one whose extension
+/// list x509kit could not parse (the skip is not honoured for it either, and it fails 6.1.4 (o) or 6.1.5 (f)), is
+/// not reported here.
+#[must_use]
+pub fn no_rev_avail_misused(cert: &CertView<'_>) -> bool {
+    use x509kit::profile::Finding;
+    // Only the extension as defined (a DER NULL): any other value is not `noRevAvail`, skips nothing, and the
+    // certificate is checked as usual.
+    match cert.extension(x509kit::oids::NO_REV_AVAIL) {
+        Ok(Some(p)) if p.value == [0x05, 0x00] => {}
+        _ => return false,
+    }
+    let found = cert.profile_findings();
+    found.contains(Finding::NoRevAvailInCa)
+        || found.contains(Finding::NoRevAvailWithRevocationInfo)
+        || found.contains(Finding::MalformedExtension)
+}
+
 /// RFC 9608 4: step (a)(3) is skipped when the certificate carries `noRevAvail` or `ocsp-nocheck`.
 ///
 /// Deliberate narrowing, fail closed: the skip is honoured only when the extension value is the DER `NULL` both

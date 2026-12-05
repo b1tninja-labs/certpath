@@ -37,9 +37,9 @@ Nothing here quotes a specification. Status was confirmed with `rfc_info` before
 | RFC 4985, SAN for Expression of Service Name (2007-08, PROPOSED STANDARD, current) | SRVName otherName for SRV-ID (`src/hostname.rs`) | **Status;** 1 erratum verified (eid 2520, technical, on §2 "Name": the Name is a domain for which the issuer asserts the subject is a legitimate provider; read; it changes what the name means, not its form, and no code depends on it). **Read 2026-12-04:** §2 (lines 102-190: `id-on-dnsSRV` is `{ id-on 7 }`, `SRVName ::= IA5String (SIZE (1..MAX))`, the form is `_Service.Name`, the service is case insensitive, no protocol component) and, by `rfc_grep`, Appendix A.1 line 409 (`id-on` is `{ id-pkix 8 }`), with `id-pkix` 1.3.6.1.5.5.7 from RFC 5280 4.2.2 ¶3 (lines 2758-2764), so the OID is 1.3.6.1.5.5.7.8.7. **Not read:** §3 (IDNs), §4 (name constraints), §5, Appendix A.2 beyond the grep |
 | RFC 5914, Trust Anchor Format (2010-06, PROPOSED STANDARD, current) | Anchor-embedded constraints (RFC 6818 section 4 points to it) | **Status;** 1 erratum verified. Not read |
 | RFC 5937, Using Trust Anchor Constraints during Certification Path Processing (2010-08, INFORMATIONAL, current) | How anchor constraints initialise the inputs | **Status:** informational, no errata (as of 2026-10-29). **Read 2026-12-04:** §2 (146-188: the booleans are set by the presence of the extension, ¶2 unrecognised critical extensions when enforcing), §3.1 to §3.5 (189-315: `enforceTrustAnchorConstraints`, the initialization steps), §4 (316-348: pre-processing of the inputs, the path length is not an input of RFC 5280). **Outline only:** §5 |
-| RFC 1035, Domain names - implementation and specification (1987-11, INTERNET STANDARD, current, STD 13) | DNS label and name length limits | **Status:** current; the verified errata concern §2.3.1 and §3.3.13 (editorial) and none touches §2.3.4 or §3.1 (`rfc_errata` read on §3.1). **Read 2026-12-04:** §2.3.4 (526-539: labels 63 octets or less, names 255 octets or less), §3.1 (542-570: a label is a length octet and that many octets, the total of label octets and length octets is 255 or less, a terminating zero octet). Used for the 63 and 253 octet limits of a domain name text in `name_constraints` (253 is 255 less the terminating zero octet and the length octet of the first label). **Not read:** the rest |
 | RFC 6960, OCSP (2013-06, PROPOSED STANDARD, current) | The ocsp-nocheck extension named by RFC 9608 section 4 | **Status:** updated by RFC 8954 and RFC 9654; 6 errata verified. Not read |
 
+| RFC 1035, Domain names - implementation and specification (1987-11, INTERNET STANDARD, current, STD 13) | DNS label and name length limits | **Status:** current; the verified errata concern §2.3.1 and §3.3.13 (editorial) and none touches §2.3.4 or §3.1 (`rfc_errata` read on §3.1). **Read 2026-12-04:** §2.3.4 (526-539: labels 63 octets or less, names 255 octets or less), §3.1 (542-570: a label is a length octet and that many octets, the total of label octets and length octets is 255 or less, a terminating zero octet). Used for the 63 and 253 octet limits of a domain name text in `name_constraints` (253 is 255 less the terminating zero octet and the length octet of the first label). **Not read:** the rest |
 ## Row identity and the spine test
 
 | Document | Used for | State |
@@ -91,6 +91,26 @@ the parts listed. Status checked with `rfc_info`: RFC 5280 current, updated by R
 
 **Not read:** RFC 5280 §5.2.2, §5.2.6, §5.2.7 text (the freshestCRL syntax is the cRLDistributionPoints one by x509kit's
 reading; certpath does not match a freshestCRL distribution point against a delta CRL), RFC 6960 §4 beyond the
-sections above (response parsing is a plan row), RFC 6960 §4.4 extensions. **Unverified:** that a CRL with a
+sections above, RFC 6960 §4.4 extensions (response parsing is built since: see the OCSP section below). **Unverified:** that a CRL with a
 `certificateIssuer` extension but no `indirectCRL` is nonconforming (read from 5.3.3 ¶1, which defines the extension for
 indirect CRLs; the refusal is this crate's fail-closed choice, not a quoted rule).
+
+## OCSP responses (`src/ocsp.rs`, `docs/notes/ocsp.md`)
+
+Read through `rfc_read` on 2026-12-05 (line numbers are the tool's). `rfc_info`: RFC 6960 current, updated by RFC 8954 and RFC 9654
+(RFC 9654 obsoletes RFC 8954); RFC 5019 **obsolete**, obsoleted by RFC 9919 (current); 6 errata verified for RFC 6960
+(`rfc_errata`: 5891, 6165, 6166, 6167, 7961, 7962; 6166 and 6167 change the `KeyHash` text to the BIT STRING value without the
+unused-bits octet, the rule the code follows).
+
+| Ref | Lines | What it was read for |
+|---|---|---|
+| RFC 6960 §2.2 | 304-434 | the key that signs is the CA's, a trusted responder's or a CA designated responder's; good, revoked, unknown |
+| RFC 6960 §2.4 to §2.7, §3.2 | 480-589 | thisUpdate, nextUpdate, producedAt; delegation certificate issued directly by the CA; acceptance requirements 1 to 6 |
+| RFC 6960 §4.1.1 | 603-747 | `CertID`: hash of the DER of the issuer field, hash of the value of the issuer's subjectPublicKey |
+| RFC 6960 §4.2.1, §4.2.2.1 to §4.2.2.3 | 748-1053 | `OCSPResponse`, `BasicOCSPResponse`, `ResponseData`, `SingleResponse`, `CertStatus`, `RevokedInfo`; the time format and interval; authorised responders (id-kp-OCSPSigning, same signing key, three acceptance criteria); ocsp-nocheck; the basic response (version v1, ResponderID must correspond to the signing certificate) |
+| RFC 6960 §4.3, §4.4 to §4.4.3 | 1054-1135 | algorithms; extensions; nonce; CRL reference; acceptable response types |
+| RFC 6960 B.2 | 1904-2172 | the 2008 ASN.1 module (explicit tags, `Extensions`, the OIDs) |
+| RFC 9654 §2.1, §3.1 | 98-191 | nonce 1 to 128 octets, the extension value as an OCTET STRING (example), replay |
+| RFC 9919 §3.2, §4, §5 | 250-488 | lightweight profile: SHA-256 and SHA-1 CertID twins, byKey responders, nextUpdate required, nonce fallback to time |
+
+**Unread:** RFC 6960 §4.4.4 to §4.4.9; RFC 8954; RFC 9919 §3.1, §6 to §8.

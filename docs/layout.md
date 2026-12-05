@@ -23,8 +23,8 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
 `inputs`, `anchor`, `names` (RFC 4518 preparation; `src/names/prep.rs` and the generated `src/names/unidata.rs`), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
-`result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
-`hostname` is built (M9). Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
+`result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `ocsp` (the OCSP response checker; tests `tests/ocsp.rs`), `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
+`hostname` is a stub only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
 
 | Module | Role | Milestone |
@@ -69,4 +69,6 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `mutations-conformance.md` | the mutants run against the conformance tests (Appendix C, x509-limbo, Wycheproof, the sweep), and what each did |
 | `anchor-constraints.md` | RFC 5937 as the opt-in mapping of an anchor certificate's constraints into the initial inputs |
 | `mutations-inputs.md` | the mutants run against the initial inputs, the anchor mapping, the step order, SmtpUTF8Mailbox, the cost bound and the hostile names |
+| `ocsp.md` | RFC 6960 response checking: `src/ocsp.rs`, the choices and gaps |
+| `mutations-ocsp.md` | the mutants run against the OCSP tests |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

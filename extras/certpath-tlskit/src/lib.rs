@@ -90,3 +90,44 @@ impl SignatureVerifier for TlskitVerifier {
         }
     }
 }
+
+/// A [`certpath::ocsp::DigestProvider`] over `tlskit`'s SHA-1 and SHA-2: the digests an OCSP `CertID` and a `KeyHash`
+/// need (RFC 6960 4.1.1; RFC 9919 3.2.1 names SHA-1 and SHA-256). SHA-512/224 and SHA-512/256, the SHAKEs, MD2 and
+/// MD5 are not implemented and answer `None`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TlskitDigests;
+
+impl certpath::ocsp::DigestProvider for TlskitDigests {
+    fn digest(
+        &self,
+        algorithm: &x509kit::HashAlgorithm<'_>,
+        data: &[u8],
+        out: &mut [u8; 64],
+    ) -> Option<usize> {
+        use x509kit::HashAlgorithm as H;
+        let n = match algorithm {
+            H::Sha1 => {
+                out[..20].copy_from_slice(&tlskit::sha1::sha1(data));
+                20
+            }
+            H::Sha224 => {
+                out[..28].copy_from_slice(&tlskit::sha2::sha224(data));
+                28
+            }
+            H::Sha256 => {
+                out[..32].copy_from_slice(&tlskit::sha2::sha256(data));
+                32
+            }
+            H::Sha384 => {
+                out[..48].copy_from_slice(&tlskit::sha2::sha384(data));
+                48
+            }
+            H::Sha512 => {
+                out[..64].copy_from_slice(&tlskit::sha2::sha512(data));
+                64
+            }
+            _ => return None,
+        };
+        Some(n)
+    }
+}

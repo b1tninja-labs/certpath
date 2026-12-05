@@ -72,6 +72,12 @@ impl<'a> CertView<'a> {
         self.cert.tbs.version
     }
 
+    /// The contents of `serialNumber`, a minimal two's-complement integer (RFC 5280 4.1.2.2), as encoded.
+    #[must_use]
+    pub const fn serial_number(&self) -> &'a [u8] {
+        self.cert.tbs.serial_number
+    }
+
     /// The issuer name.
     #[must_use]
     pub const fn issuer(&self) -> Name<'a> {

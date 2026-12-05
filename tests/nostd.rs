@@ -112,11 +112,12 @@ fn dependency_entries(manifest: &str) -> Vec<(String, String)> {
 
 #[test]
 fn manifest_has_no_third_party_dependency() {
-    // The core crate's only dependency is the first-party sibling x509kit, by path (berkit comes through it).
+    // The core crate's dependencies are the first-party siblings x509kit and berkit, by path (berkit is named since
+    // src/ocsp.rs walks DER directly).
     // The tlskit adapter is a separate package under extras/, whose manifest may name only certpath, x509kit and
     // tlskit, also by path.
     let manifests = [
-        ("Cargo.toml", &["x509kit"][..]),
+        ("Cargo.toml", &["berkit", "x509kit"][..]),
         (
             "extras/certpath-tlskit/Cargo.toml",
             &["certpath", "x509kit", "tlskit"][..],

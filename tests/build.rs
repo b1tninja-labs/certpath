@@ -10,7 +10,7 @@ fn read(rel: &str) -> String {
 
 #[test]
 fn path_dependencies_resolve_from_a_fresh_checkout() {
-    // The manifest names the sibling by a relative path, and nothing else, and does not name tlskit or berkit.
+    // The manifest names the siblings by relative paths, and nothing else, and does not name tlskit.
     let manifest = read("Cargo.toml");
     assert!(manifest.contains("x509kit = { path = \"../x509kit\" }"));
     let code: Vec<&str> = manifest
@@ -22,8 +22,9 @@ fn path_dependencies_resolve_from_a_fresh_checkout() {
         "the core crate does not depend on tlskit"
     );
     assert!(
-        !code.iter().any(|l| l.contains("berkit")),
-        "berkit comes through x509kit"
+        code.iter()
+            .any(|l| l.trim() == "berkit = { path = \"../berkit/crates/berkit\" }"),
+        "berkit is named by its relative path (src/ocsp.rs reads DER directly)"
     );
     // The sibling the path names is a checkout beside this repository (this test runs only if it resolved).
     let sibling = Path::new(env!("CARGO_MANIFEST_DIR")).join("../x509kit/Cargo.toml");

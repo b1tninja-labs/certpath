@@ -22,7 +22,7 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
 `inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
 `result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
-`hostname` is a stub only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
+`hostname` is built (M9). Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
 
 | Module | Role | Milestone |
@@ -53,7 +53,7 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `names.md` | RFC 5280 section 7 and the string preparation problem |
 | `nameconstraints.md` | RFC 5280 4.2.1.10 as amended by RFC 9549 |
 | `policy.md` | the RFC 9618 graph against the RFC 5280 tree |
-| `hostname.md` | RFC 9525 section 6 |
+| `hostname.md` | RFC 9525 section 6 as read, the API and the choices made where the text leaves room |
 | `signature-delegation.md` | the verifier trait and why `tlskit::sigverify` is an adapter |
 | `dependencies.md` | the sibling crates, their state, and how they are declared |
 | `results.md` | the error and output design |
@@ -62,4 +62,5 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |
 | `revocation.md` | CRL checking over caller-supplied CRLs, delta CRLs, the OCSP input records, the choices and gaps |
 | `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |
+| `mutations-hostname.md` | the mutants run against the hostname tests, and what each did |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

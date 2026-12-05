@@ -79,6 +79,27 @@ compares certpath's answer row by row.
   certpath, and certpath meets all of PKITS 4.8 to 4.12; the cause in OpenSSL was not investigated. The test does not
   compare those 22 rows with OpenSSL; it checks certpath against the RFC 9618 answer for each (`explicit_with_any_user_set`).
 
+## Git's OpenSSL 3.5.6: hostname fixtures (M9, 2026-12-04)
+
+`tests/data/chains/hostname/gen.sh` (run once in an empty scratch directory outside the repository, with the same
+OpenSSL) made eight self-signed, non-CA P-256 certificates, each trusted by itself, with different `subjectAltName`
+sets (`wild`: `*.example.com` and `example.org`; `partial`: `f*.example.net`; `ip`: 192.0.2.1 and 2001:db8::1; `cnonly`:
+the subject CN `www.cn-only.example` and no extension; `cnsan`: a CN that differs from its one dNSName; `upper`:
+`WWW.Example.COM`; `uri`: `sip://voice.college.example`; `wild2`: `*.*.example.com` and `a.*.example.org`). Keys were
+discarded; the committed `hostname-*.der` files are the fixtures. `oracle.txt` holds `openssl verify -attime 1798761600
+-CAfile <leaf> -verify_hostname <name> <leaf>` (and `-verify_ip`) for 19 cases, run once and never by a test.
+`hostname::openssl_hostname_fixtures_agree_with_the_oracle` requires certpath's accept or reject to equal OpenSSL's, with
+wildcards enabled, for all 19 except three, which are certpath refusing what OpenSSL accepts:
+
+| Case | `openssl verify` | certpath |
+|---|---|---|
+| `*.example.com` against `www.example.com`; `example.org`; `EXAMPLE.ORG`; `WWW.Example.COM` against `www.example.com`; `other.example` against the `cnsan` certificate; IPs `192.0.2.1`, `2001:db8::1` and `2001:0db8:0:0:0:0:0:1` | OK | matched |
+| `*.example.com` against `example.com` and `a.b.example.com`; `*.*.example.com` and `a.*.example.org` against `a.b.example.com` and `a.b.example.org`; the CN of `cnsan`; a `sip://` URI entry against a host name; IP `192.0.2.2`, `2001:db8::2`, and `::ffff:192.0.2.1` against `192.0.2.1` | hostname or IP mismatch | `Mismatch` |
+| `f*.example.net` against `foo.example.net` and `f.example.net` | **OK** (partial-label wildcards are on by default) | **differs**: `Mismatch`; RFC 9525 6.3 ¶5 allows a wildcard only as the complete left-most label |
+| the CN `www.cn-only.example` of a certificate with no `subjectAltName` | **OK** (falls back to the subject CN) | **differs**: `NoSubjectAltName`; RFC 9525 2 ¶9 forbids it |
+
+OpenSSL is an oracle only; it is not a dependency and no test runs it.
+
 ## NIST PKITS 1.0.1
 
 Not an oracle but a corpus; see `docs/notes/conformance.md`.

@@ -19,6 +19,7 @@
 use crate::names::TeletexMapping;
 use crate::reader::CertView;
 use alloc::vec::Vec;
+use x509kit::profile::Finding;
 use x509kit::{AttributeValue, Decoded, Name, oids};
 
 /// One `ub-*` limit of RFC 5280 Appendix A.1 that bounds an attribute of a name.
@@ -204,4 +205,109 @@ pub fn key_identifier_mismatch(cert: &CertView<'_>, issuer: &CertView<'_>) -> bo
         return false;
     };
     wanted != have
+}
+
+/// What [`Inputs::strict_profile`](crate::Inputs::strict_profile) does with a finding of x509kit's profile lint.
+///
+/// The mapping is [`disposition`]. It follows the text the finding comes from: a rule that says MUST or MUST NOT of
+/// a conforming CA is [`Disposition::Fatal`] (the path is refused with [`crate::Reason::ProfileViolation`]), a rule
+/// that says SHOULD or SHOULD NOT is [`Disposition::Warning`] (the path is accepted and the finding is returned in
+/// [`crate::Output::warnings`]). Neither is part of RFC 5280 section 6: section 6.1 asks a validator for none of
+/// them, so the whole mechanism is off unless the caller sets `strict_profile`, and a finding the caller accepts
+/// can be named in `Inputs::profile_waived`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Disposition {
+    /// The path is refused.
+    Fatal,
+    /// The path is accepted and the finding is reported.
+    Warning,
+}
+
+/// The disposition of `finding` under the strict profile.
+///
+/// Every finding that x509kit's lint has today is listed, so that a change of its [`Requirement`](x509kit::profile::Requirement)
+/// is a change here that a test has to see: `Must` findings are fatal, `Should` findings are warnings. The two
+/// findings of RFC 9608 3 that are fatal anyway (`NoRevAvailInCa`, `NoRevAvailWithRevocationInfo`) are listed
+/// as fatal here and are caught by the profile step first when the profile is on. A finding the lint gains later
+/// follows its own requirement: a `Must` is fatal, anything else a warning.
+#[must_use]
+pub fn disposition(finding: Finding) -> Disposition {
+    match finding {
+        Finding::SerialTooLong
+        | Finding::SerialNotPositive
+        | Finding::UniqueIdentifiersPresent
+        | Finding::ValidityTimeEncoding
+        | Finding::SignatureAlgorithmParameters
+        | Finding::MalformedExtension
+        | Finding::CaSubjectEmpty
+        | Finding::EmptySubjectWithoutAltName
+        | Finding::EmptySubjectAltNameNotCritical
+        | Finding::AltNameEmptyName
+        | Finding::AltNameDnsSpace
+        | Finding::BasicConstraintsNotCritical
+        | Finding::KeyCertSignWithoutCa
+        | Finding::PathLenWithoutCa
+        | Finding::PathLenWithoutKeyCertSign
+        | Finding::CaWithoutKeyUsage
+        | Finding::CaWithoutSubjectKeyIdentifier
+        | Finding::MissingAuthorityKeyIdentifier
+        | Finding::AuthorityKeyIdentifierCritical
+        | Finding::SubjectKeyIdentifierCritical
+        | Finding::NameConstraintsNotCritical
+        | Finding::PolicyConstraintsNotCritical
+        | Finding::InhibitAnyPolicyNotCritical
+        | Finding::SubjectDirectoryAttributesCritical
+        | Finding::AuthorityInfoAccessCritical
+        | Finding::SubjectInfoAccessCritical
+        | Finding::FreshestCrlCritical
+        | Finding::NoRevAvailCritical
+        | Finding::NoRevAvailInCa
+        | Finding::NoRevAvailWithRevocationInfo => Disposition::Fatal,
+        Finding::LegacyStringInSubject
+        | Finding::LegacyStringInIssuer
+        | Finding::AltNameCriticalWithSubject
+        | Finding::KeyUsageNotCritical
+        | Finding::EndEntityWithoutSubjectKeyIdentifier
+        | Finding::PolicyMappingsNotCritical
+        | Finding::CrlDistributionPointsCritical
+        | Finding::AnyExtendedKeyUsageCritical => Disposition::Warning,
+        other => match other.requirement() {
+            x509kit::profile::Requirement::Must => Disposition::Fatal,
+            _ => Disposition::Warning,
+        },
+    }
+}
+
+/// A SHOULD-level finding of x509kit's profile lint on one certificate of an accepted path
+/// ([`crate::Output::warnings`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Warning {
+    /// The path position, 0 for the certificate issued by the trust anchor.
+    pub index: usize,
+    /// The finding.
+    pub finding: Finding,
+}
+
+/// What the lint says about `cert` once the caller's waivers are removed: the first fatal finding, and the warnings
+/// (appended to `warnings`, tagged with `index`).
+pub(crate) fn lint(
+    cert: &CertView<'_>,
+    index: usize,
+    waived: &[Finding],
+    warnings: &mut Vec<Warning>,
+) -> Option<Finding> {
+    let mut fatal = None;
+    for finding in &cert.profile_findings() {
+        if waived.contains(&finding) {
+            continue;
+        }
+        match disposition(finding) {
+            Disposition::Fatal => {
+                fatal.get_or_insert(finding);
+            }
+            _ => warnings.push(Warning { index, finding }),
+        }
+    }
+    fatal
 }

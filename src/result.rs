@@ -8,6 +8,7 @@
 //! RFC 5280 draws initialization, then per certificate basic processing and, except for the last, preparation, then
 //! wrap-up.
 
+use alloc::vec::Vec;
 use core::fmt;
 
 use crate::anchor::TrustAnchor;
@@ -53,6 +54,9 @@ pub enum Step {
     Extensions,
     /// The opt-in purpose check on the target.
     Purpose,
+    /// The opt-in strict profile ([`Inputs::strict_profile`]): x509kit's profile lint over a certificate of the path.
+    /// Not a step of RFC 5280 section 6.
+    Profile,
     /// Policy processing: 6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j), 6.1.5 (a), (b), (g) and the outcome.
     Policy,
 }
@@ -142,6 +146,10 @@ pub enum Reason {
     /// Under [`Inputs::strict_profile`]: the certificate's `authorityKeyIdentifier` `keyIdentifier` differs from the
     /// `subjectKeyIdentifier` of its issuer (RFC 5280 4.2.1.1, 4.2.1.2).
     KeyIdentifierMismatch,
+    /// Under [`Inputs::strict_profile`]: x509kit's profile lint reports this finding on the certificate and the
+    /// mapping ([`crate::profile::disposition`]) makes it fatal: a MUST of RFC 5280 (or RFC 9608) on a conforming CA.
+    /// The value is the finding, a fixed identifier of the lint; nothing of the certificate is copied.
+    ProfileViolation(x509kit::profile::Finding),
 }
 
 /// A failed validation: the step, the path position and the reason.
@@ -177,6 +185,10 @@ pub struct Output<'a> {
     pub path_len: usize,
     /// The authority-constrained and user-constrained policy sets and the explicit-policy indicator.
     pub policy: PolicyOutput<'a>,
+    /// Under [`Inputs::strict_profile`]: the SHOULD-level findings of x509kit's profile lint on the certificates of
+    /// the path ([`crate::profile::disposition`] says which findings are warnings), in path order and then the
+    /// order of the lint, less the ones named in [`Inputs::profile_waived`]. Empty when the strict profile is off.
+    pub warnings: Vec<profile::Warning>,
 }
 
 const fn err(step: Step, index: usize, reason: Reason) -> Error {
@@ -225,13 +237,14 @@ pub fn validate<'a>(
     } = PathState::initialise(n, anchor, inputs)?;
     // The certificate that issued the one being read: the anchor's, when it was taken from a certificate.
     let mut previous: Option<CertView<'a>> = anchor.certificate;
+    let mut warnings: Vec<profile::Warning> = Vec::new();
     for (i, der) in path.iter().enumerate() {
         let last = i + 1 == n;
         let cert = CertView::read(der, &inputs.read_policy)
             .map_err(|_| err(Step::Reading, i, Reason::Unreadable))?;
         // Opt-in strict profile (`Inputs::strict_profile`): not a step of RFC 5280 section 6.
         if inputs.strict_profile {
-            strict_profile(i, &cert, previous.as_ref(), inputs)?;
+            strict_profile(i, &cert, previous.as_ref(), inputs, &mut warnings)?;
         }
         previous = Some(cert);
         // 6.1.3 (a) (1)
@@ -318,16 +331,19 @@ pub fn validate<'a>(
         working_key: key,
         path_len: n,
         policy,
+        warnings,
     })
 }
 
 /// The opt-in strict profile checks of [`crate::profile`] for the certificate at `index`, whose issuer is `issuer`
-/// when known: the upper bounds on both names, then the key identifier consistency.
+/// when known: the upper bounds on both names, then the key identifier consistency, then the findings of x509kit's
+/// profile lint (the fatal one refuses, the others are appended to `warnings`).
 fn strict_profile(
     index: usize,
     cert: &CertView<'_>,
     issuer: Option<&CertView<'_>>,
     inputs: &Inputs<'_>,
+    warnings: &mut Vec<profile::Warning>,
 ) -> Result<(), Error> {
     let teletex = inputs.teletex_mapping;
     if profile::first_violation(cert.issuer(), teletex).is_some()
@@ -337,6 +353,9 @@ fn strict_profile(
     }
     if issuer.is_some_and(|issuer| profile::key_identifier_mismatch(cert, issuer)) {
         return Err(err(Step::Extensions, index, Reason::KeyIdentifierMismatch));
+    }
+    if let Some(finding) = profile::lint(cert, index, inputs.profile_waived, warnings) {
+        return Err(err(Step::Profile, index, Reason::ProfileViolation(finding)));
     }
     Ok(())
 }

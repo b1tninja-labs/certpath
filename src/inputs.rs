@@ -12,6 +12,7 @@ use crate::names::{NameOptions, TeletexMapping};
 use crate::policy::{PolicyInputs, PolicyOid, PolicyState, UserPolicySet};
 use crate::result::{Error, Reason, Step};
 use crate::sig::WorkingKey;
+use x509kit::profile::Finding;
 use x509kit::{Decoded, GeneralName, Name, Policy, oids};
 
 /// The upper bound on the path length n when the caller names none.
@@ -108,8 +109,16 @@ pub struct Inputs<'a> {
     /// Opt-in strict profile checks, off by default because real certificates break them (see
     /// [`crate::profile`]): the ASN.1 upper bounds of RFC 5280 Appendix A on the issuer and subject names
     /// ([`Reason::UpperBoundExceeded`]) and the consistency of `authorityKeyIdentifier` with the issuer's
-    /// `subjectKeyIdentifier` ([`Reason::KeyIdentifierMismatch`]). Not part of RFC 5280 section 6.
+    /// `subjectKeyIdentifier` ([`Reason::KeyIdentifierMismatch`]), and x509kit's profile lint over every certificate
+    /// of the path: a finding the lint says is a MUST of RFC 5280 on a conforming CA refuses the path
+    /// ([`Reason::ProfileViolation`], [`Step::Profile`]), a SHOULD is a warning in [`crate::Output::warnings`]
+    /// ([`crate::profile::disposition`] is the mapping). Not part of RFC 5280 section 6, which asks a validator for
+    /// none of this (6.1 checks signatures, validity, names, constraints and policy, not whether the issuer wrote a
+    /// conforming certificate), so it is off by default: real certificates break these rules.
     pub strict_profile: bool,
+    /// Findings of the profile lint that the strict profile accepts anyway: neither refused nor reported. Only read
+    /// when `strict_profile` is set. Empty by default.
+    pub profile_waived: &'a [Finding],
 }
 
 impl Inputs<'_> {
@@ -132,6 +141,7 @@ impl Inputs<'_> {
             name_work_limit: DEFAULT_WORK_LIMIT,
             teletex_mapping: TeletexMapping::Refuse,
             strict_profile: false,
+            profile_waived: &[],
         }
     }
 

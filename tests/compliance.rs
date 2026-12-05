@@ -648,11 +648,50 @@ fn freshest_crl_pointers_select_the_delta_crl() {
     unimplemented!("ROADMAP row, see `ROADMAP.md`");
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B5.
+/// Backlog B5, through the public entry point: x509kit's profile lint is an opt-in input to `validate`. RFC 5280 section 6
+/// asks a validator for none of it (6.1 never asks whether the issuer wrote a conforming certificate), so by default a
+/// certificate that breaks a MUST of the profile validates; under `Inputs::strict_profile` the MUST findings refuse
+/// the path with a typed reason and the SHOULD findings come back as warnings. `profile::each_finding_is_provoked_and_mapped_by_the_strict_profile`
+/// runs all of the lint's findings, this test is the policy.
 #[test]
-#[ignore = "not implemented: an opt-in strict profile mode that refuses certificates x509kit lints as MUST violations"]
 fn the_profile_lint_is_an_opt_in_input_to_validate() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::profile::Warning;
+    use x509kit::profile::Finding;
+    let (n, k) = (cn("Root"), spki(1));
+    let anchor = anchor_from_parts(&n, &k);
+    // A serial number of zero (4.1.2.2 paragraph 1: MUST be positive) and no authority key identifier (4.2.1.1).
+    let mut b = Builder::new("Root", "Leaf", 2);
+    b.serial = 0;
+    let zero = b.build();
+    let run = |der: &[u8], strict: bool, waived: &[Finding]| {
+        let mut inputs = Inputs::new(T2027);
+        inputs.strict_profile = strict;
+        inputs.profile_waived = waived;
+        validate(&[der], &anchor, &inputs, &AcceptAll, &AssumeNotRevoked)
+            .map(|o| o.warnings)
+            .map_err(|e| (e.step, e.index, e.reason))
+    };
+    assert_eq!(run(&zero, false, &[]), Ok(vec![]), "off by default");
+    assert_eq!(
+        run(&zero, true, &[]),
+        Err((
+            Step::Profile,
+            0,
+            Reason::ProfileViolation(Finding::SerialNotPositive)
+        ))
+    );
+    // The caller accepts the two MUST findings of the certificate and gets the SHOULD finding as a warning.
+    let waived = [
+        Finding::SerialNotPositive,
+        Finding::MissingAuthorityKeyIdentifier,
+    ];
+    assert_eq!(
+        run(&zero, true, &waived),
+        Ok(vec![Warning {
+            index: 0,
+            finding: Finding::EndEntityWithoutSubjectKeyIdentifier
+        }])
+    );
 }
 
 /// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B6.
@@ -691,6 +730,9 @@ fn asn1_upper_bounds_are_enforced() {
         let anchor = anchor_from_parts(&n, &k);
         let mut inputs = Inputs::new(T2027);
         inputs.strict_profile = strict;
+        // The bare leaf has no authority key identifier, which the rest of the profile lint asks for (backlog B5).
+        let waived = [x509kit::profile::Finding::MissingAuthorityKeyIdentifier];
+        inputs.profile_waived = &waived;
         validate(&[&der], &anchor, &inputs, &AcceptAll, &AssumeNotRevoked)
             .map(|_| ())
             .map_err(|e| (e.step, e.reason))

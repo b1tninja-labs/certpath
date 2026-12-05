@@ -20,7 +20,9 @@ Model: `tlskit`'s `tests/robustness.rs` and `noleak.rs` (read-only). Built so fa
 `tests/data/chains`, every single-octet corruption (XOR with 0x01, 0x80, 0xff and 0x55 at every position), every
 truncation and one trailing octet of each certificate is validated under `catch_unwind` with a verifier that accepts only
 the original (signed octets, signature, signer key) triples. Every case returns an error; none panics and none is
-accepted (about 10 000 cases). Appendix C is not in the sweep (the row stays open).
+accepted (about 10 000 cases).
+
+`tests/robustness.rs::mutation_sweep_fails_closed` (2026-12-04) extends the sweep, with the same four masks, every truncation and one trailing octet and the same table verifier, to RFC 5280 appendix C (C.2 under the C.1 anchor: 3 146 cases; C.1 and C.2 both in the path: 6 037) and to a three-certificate path built with a critical `nameConstraints` (permitted `example.com`, excluded `bad.example.com`), `certificatePolicies`, `policyMappings`, `policyConstraints` and a SAN (4 523 cases), 13 706 cases in all. Each returns a typed `Error` whose index lies in the path, none panics and none is accepted. A second pass over the built path with an accept-everything verifier (so that the signature step does not end every case) requires that some corruption ends at `NameConstraints/NameNotPermitted`, `Policy/PolicyRequired`, `Reading/Unreadable` and `Validity/Expired`, which shows that the sweep reaches those checks. Mutants of this test: `docs/notes/mutations-conformance.md`.
 
 ## Mutation checks of the tests
 

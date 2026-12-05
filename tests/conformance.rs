@@ -1,4 +1,6 @@
 //! Conformance corpora. PKITS needs its extracted corpus (see `tests/support/pkits.rs`).
+#[path = "support/limbo.rs"]
+mod limbo;
 #[path = "support/pkits.rs"]
 mod pkits;
 
@@ -45,11 +47,198 @@ fn pkits_non_revocation_cases() {
 
 const EXPECTED_CASES: usize = 47;
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// RFC 5280 appendix C.1 and C.2 as DER (`tests/data/rfc5280`, converted once from the annotated dumps, see
+/// `docs/notes/conformance.md`).
+fn appendix_c(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/tests/data/rfc5280/{name}.der",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+// Seconds since the epoch of the validity instants the appendix states (UTCTime, GMT).
+const C1_NOT_BEFORE: i64 = 1_083_335_134; // 2004-04-30 14:25:34
+const C1_NOT_AFTER: i64 = 1_114_871_134; // 2005-04-30 14:25:34
+const C2_NOT_BEFORE: i64 = 1_095_248_901; // 2004-09-15 11:48:21
+const C2_NOT_AFTER: i64 = 1_110_887_301; // 2005-03-15 11:48:21
+/// 2005-01-01T00:00:00Z, inside both validities.
+const T2005: i64 = 1_104_537_600;
+
+/// Decides by the recorded triple: accepts exactly the signature of C.2 over its `tbsCertificate` under the key of
+/// C.1, standing in for the RSA check (which `extras/certpath-tlskit/tests/appendix_c.rs` runs for real).
+#[derive(Clone)]
+struct Pinned {
+    signed: Vec<u8>,
+    signature: Vec<u8>,
+    key_spki: Vec<u8>,
+}
+
+impl certpath::SignatureVerifier for Pinned {
+    fn verify(&self, r: &certpath::SignatureRequest<'_>) -> certpath::Verdict {
+        if r.signed == self.signed
+            && r.signature == self.signature
+            && r.key.spki.encoding == self.key_spki
+        {
+            certpath::Verdict::Accepted
+        } else {
+            certpath::Verdict::Rejected
+        }
+    }
+}
+
+/// Records what it is asked and accepts.
+#[derive(Default)]
+struct Spy(std::cell::RefCell<Vec<[Vec<u8>; 4]>>);
+
+impl certpath::SignatureVerifier for Spy {
+    fn verify(&self, r: &certpath::SignatureRequest<'_>) -> certpath::Verdict {
+        self.0.borrow_mut().push([
+            r.signature_algorithm.encoding.to_vec(),
+            r.signed.to_vec(),
+            r.signature.to_vec(),
+            r.key.spki.encoding.to_vec(),
+        ]);
+        certpath::Verdict::Accepted
+    }
+}
+
+struct Fixed(certpath::Verdict);
+
+impl certpath::SignatureVerifier for Fixed {
+    fn verify(&self, _: &certpath::SignatureRequest<'_>) -> certpath::Verdict {
+        self.0
+    }
+}
+
+fn run<'a>(
+    path: &[&'a [u8]],
+    anchor: &certpath::TrustAnchor<'a>,
+    t: i64,
+    v: &dyn certpath::SignatureVerifier,
+) -> Result<certpath::Output<'a>, certpath::Error> {
+    certpath::validate(
+        path,
+        anchor,
+        &certpath::Inputs::new(t),
+        v,
+        &certpath::AssumeNotRevoked,
+    )
+}
+
 #[test]
-#[ignore = "not implemented: rfc5280 appendix c minimal path validates"]
 fn rfc5280_appendix_c_minimal_path_validates() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::{CertView, Reason, Step, TrustAnchor};
+    use certpath::{SignatureVerifier, Verdict};
+    let (c1, c2) = (appendix_c("c1"), appendix_c("c2"));
+    // The lengths the appendix states.
+    assert_eq!((c1.len(), c2.len()), (578, 629));
+    let policy = x509kit::Policy::STRICT;
+    let v1 = CertView::read(&c1, &policy).expect("C.1 reads");
+    let v2 = CertView::read(&c2, &policy).expect("C.2 reads");
+    let anchor = TrustAnchor::from_certificate(&v1);
+    let got = |r: Result<certpath::Output<'_>, certpath::Error>| {
+        let e = r.unwrap_err();
+        (e.step, e.index, e.reason)
+    };
+    let pinned = Pinned {
+        signed: v2.tbs_der().to_vec(),
+        signature: v2.signature().unwrap().to_vec(),
+        key_spki: v1.spki().encoding.to_vec(),
+    };
+    // The minimal path: C.1 is the anchor, C.2 the target. Accept-all, then the pinned stand-in for RSA.
+    for verifier in [&AcceptAll as &dyn SignatureVerifier, &pinned] {
+        let out = run(&[&c2], &anchor, T2005, verifier).expect("the minimal path validates");
+        assert_eq!(out.path_len, 1);
+        assert_eq!(out.working_key.spki.encoding, v2.spki().encoding);
+    }
+    // What the verifier is handed: the sha1WithRSAEncryption identifier, the tbsCertificate octets of C.2, its 128
+    // octet signature value and the key of C.1.
+    let spy = Spy::default();
+    run(&[&c2], &anchor, T2005, &spy).unwrap();
+    let seen = spy.0.into_inner();
+    assert_eq!(seen.len(), 1);
+    let sha1_rsa = [
+        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x05, 0x05, 0x00,
+    ];
+    assert_eq!(seen[0][0], sha1_rsa);
+    assert_eq!(seen[0][1], v2.tbs_der());
+    assert_eq!(seen[0][2].len(), 128);
+    assert_eq!(seen[0][3], v1.spki().encoding);
+    // The pinned verifier is not a rubber stamp: another signature, another key, or other signed octets fail at
+    // the signature step of the target.
+    let mut bad = pinned.clone();
+    bad.signature[5] ^= 1;
+    assert_eq!(
+        got(run(&[&c2], &anchor, T2005, &bad)),
+        (Step::Signature, 0, Reason::SignatureRejected)
+    );
+    let mut bad = pinned.clone();
+    bad.key_spki[40] ^= 1;
+    assert_eq!(
+        got(run(&[&c2], &anchor, T2005, &bad)).2,
+        Reason::SignatureRejected
+    );
+    // Validity (6.1.3 (a)(2)), to the second: C.2 is valid from 2004-09-15 11:48:21 to 2005-03-15 11:48:21 GMT.
+    assert!(run(&[&c2], &anchor, C2_NOT_BEFORE, &AcceptAll).is_ok());
+    assert!(run(&[&c2], &anchor, C2_NOT_AFTER, &AcceptAll).is_ok());
+    assert_eq!(
+        got(run(&[&c2], &anchor, C2_NOT_BEFORE - 1, &AcceptAll)),
+        (Step::Validity, 0, Reason::NotYetValid)
+    );
+    assert_eq!(
+        got(run(&[&c2], &anchor, C2_NOT_AFTER + 1, &AcceptAll)),
+        (Step::Validity, 0, Reason::Expired)
+    );
+    // Between C.1's notBefore and C.2's the target is not yet valid; after C.2 and before C.1 has expired, C.2 is
+    // the certificate that fails.
+    assert_eq!(
+        got(run(&[&c2], &anchor, C1_NOT_BEFORE + 86_400, &AcceptAll)).2,
+        Reason::NotYetValid
+    );
+    assert_eq!(
+        got(run(&[&c2], &anchor, C1_NOT_AFTER - 86_400, &AcceptAll)),
+        (Step::Validity, 0, Reason::Expired)
+    );
+    // C.1 alone, anchored on itself: a self-signed target, valid from 2004-04-30 14:25:34 to 2005-04-30 14:25:34.
+    assert!(run(&[&c1], &anchor, C1_NOT_BEFORE, &AcceptAll).is_ok());
+    assert!(run(&[&c1], &anchor, C1_NOT_AFTER, &AcceptAll).is_ok());
+    assert_eq!(
+        got(run(&[&c1], &anchor, C1_NOT_BEFORE - 1, &AcceptAll)).2,
+        Reason::NotYetValid
+    );
+    assert_eq!(
+        got(run(&[&c1], &anchor, C1_NOT_AFTER + 1, &AcceptAll)).2,
+        Reason::Expired
+    );
+    // The self-signed certificate as a self-issued intermediate under its own key (a CA by its basic constraints,
+    // keyCertSign in its key usage), then C.2 below it.
+    assert!(run(&[&c1, &c2], &anchor, T2005, &AcceptAll).is_ok());
+    // C.2 is an end entity: no basicConstraints, so it cannot head a longer path (6.1.4 (k)).
+    assert_eq!(
+        got(run(&[&c2, &c1], &anchor, T2005, &AcceptAll)),
+        (Step::BasicConstraints, 0, Reason::NotCa)
+    );
+    // The anchor decides the issuer name: with C.2 as the anchor, the issuer of C.2 is not the working issuer.
+    let wrong = TrustAnchor::from_certificate(&v2);
+    assert_eq!(
+        got(run(&[&c2], &wrong, T2005, &AcceptAll)),
+        (Step::IssuerName, 0, Reason::IssuerMismatch)
+    );
+    // The same certificate twice is refused before anything is read.
+    assert_eq!(
+        got(run(&[&c2, &c2], &anchor, T2005, &AcceptAll)).2,
+        Reason::DuplicateCertificate
+    );
+    // Verifier outcomes map to distinct errors.
+    assert_eq!(
+        got(run(&[&c2], &anchor, T2005, &Fixed(Verdict::Unsupported))),
+        (Step::Signature, 0, Reason::SignatureUnsupported)
+    );
+    assert_eq!(
+        got(run(&[&c2], &anchor, T2005, &Fixed(Verdict::Rejected))),
+        (Step::Signature, 0, Reason::SignatureRejected)
+    );
 }
 
 /// Revocation cases of sections 4.4, 4.14 and 4.15 (66 of them) through `CrlChecker`, with an accept-everything
@@ -86,10 +275,93 @@ fn pkits_revocation_cases_via_caller_status() {
     );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// The recorded divergences from x509-limbo: `id`, expected result, what each run answered (`-` where it agreed) and
+/// the class that explains it (`docs/notes/conformance.md`).
+fn limbo_divergences() -> Vec<[String; 5]> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/limbo_divergences.tsv"
+    );
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .map(|l| {
+            let f: Vec<String> = l.split('\t').map(str::to_owned).collect();
+            f.try_into().unwrap()
+        })
+        .collect()
+}
+
+/// The testcases of `tests/data/limbo_cases.tsv` (an extract of x509-limbo, `docs/notes/conformance.md`) through
+/// `validate` with an accept-everything verifier. Every answer that differs from limbo's expectation is recorded in
+/// `tests/data/limbo_divergences.tsv` with its class, and the recorded set is exact: a new divergence, a repaired one
+/// or a changed answer fails the test. `extras/certpath-tlskit` runs the same cases with real signatures.
 #[test]
-#[ignore = "not implemented: limbo cases in scope"]
 fn limbo_cases_in_scope() {
+    let corpus = limbo::load(&limbo::data_dir());
+    if !limbo::external() {
+        assert_eq!(corpus.cases.len(), 677);
+    }
+    let results = limbo::run_all(&corpus, &AcceptAll);
+    let recorded = limbo_divergences();
+    let mut wrong = Vec::new();
+    let mut seen = 0;
+    for (i, got) in &results {
+        let case = &corpus.cases[*i];
+        let answer = match got {
+            limbo::Outcome::Accepted => "accepted".to_owned(),
+            limbo::Outcome::Rejected(r) => format!("rejected:{r}"),
+        };
+        let row = recorded.iter().find(|r| r[0] == case.id);
+        let diverges = got.is_accepted() != case.expect_ok;
+        match (row, diverges) {
+            (Some(r), true) if r[2] == answer && r[1] == if case.expect_ok { "S" } else { "F" } => {
+                seen += 1;
+            }
+            (None, false) => {}
+            (Some(r), false) if r[2] == "-" => {}
+            _ => wrong.push(format!(
+                "{}: expected ok={} got {answer}",
+                case.id, case.expect_ok
+            )),
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} limbo cases differ from the record:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    let core_rows = recorded.iter().filter(|r| r[2] != "-").count();
+    // Every recorded divergence of this run was found, and none is missing from the corpus (the extract holds all).
+    assert_eq!(seen, core_rows);
+    // The path checks do the work, not the harness's name check: of the cases limbo expects to fail, certpath
+    // itself refuses most of them at a step of RFC 5280 6.1.
+    let (mut failing, mut by_path, mut by_name, mut no_path) = (0, 0, 0, 0);
+    for (i, got) in &results {
+        if corpus.cases[*i].expect_ok {
+            continue;
+        }
+        failing += 1;
+        match got {
+            limbo::Outcome::Rejected(r) if r.starts_with("Identity") => by_name += 1,
+            limbo::Outcome::Rejected(r) if r == "NoPath" => no_path += 1,
+            limbo::Outcome::Rejected(_) => by_path += 1,
+            limbo::Outcome::Accepted => {}
+        }
+    }
+    eprintln!(
+        "{} cases, {failing} expected to fail: {by_path} refused by a path step, {no_path} no path built, {by_name} by the harness name check",
+        corpus.cases.len()
+    );
+    assert!(by_path > 250, "{by_path}");
+}
+
+/// Stub for the open row that names this test in `ROADMAP.md`: the x509-limbo testcases that check a host name.
+#[test]
+#[ignore = "not implemented: limbo hostname cases in scope"]
+fn limbo_hostname_cases_in_scope() {
     unimplemented!("ROADMAP row, see `ROADMAP.md`");
 }
 

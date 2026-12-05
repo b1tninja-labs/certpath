@@ -17,7 +17,7 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 - `tests/common/mod.rs` is shared test support (a small DER writer for certificates with chosen fields, verifiers that
   record or decide by table); `tests/support/pkits.rs` is the PKITS harness shared with the extras package; `tests/support/polcerts.rs`
   builds certificates with policy extensions (`policy`, `reader`, `result` and `robustness` tests);
-  `tests/data/chains` holds the OpenSSL-built fixtures with their provenance (`docs/notes/oracles.md`).
+  `tests/data/chains` holds the OpenSSL-built fixtures with their provenance (`docs/notes/oracles.md`); `tests/data/rfc5280` the two RFC 5280 appendix C certificates, `tests/data/limbo_*.tsv` the x509-limbo extract and its recorded divergences (`docs/notes/conformance.md`), `tests/support/limbo.rs` its harness (shared with `extras/certpath-tlskit`); `tools/` the two converters that produced those data (`python -I`, standard library only, not run by any test).
 
 ## Modules
 
@@ -66,4 +66,5 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |
 | `mutations-hostname.md` | the mutants run against the hostname tests, and what each did |
 | `mutations-prep.md` | the mutants run against the string preparation and the DN comparison, and what each did |
+| `mutations-conformance.md` | the mutants run against the conformance tests (Appendix C, x509-limbo, Wycheproof, the sweep), and what each did |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

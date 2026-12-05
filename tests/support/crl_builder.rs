@@ -237,6 +237,8 @@ pub struct CrlBuilder {
     pub entries: Vec<Entry>,
     pub exts: Vec<Vec<u8>>,
     pub signature: Vec<u8>,
+    /// The signature algorithm identifier, both places; `None` is Ed25519.
+    pub alg: Option<Vec<u8>>,
 }
 
 impl CrlBuilder {
@@ -250,6 +252,7 @@ impl CrlBuilder {
             entries: Vec::new(),
             exts: vec![aki(1), crl_number(1)],
             signature: vec![0xCC; 64],
+            alg: None,
         }
     }
 
@@ -295,10 +298,14 @@ impl CrlBuilder {
         seq(&[&oid(&[1, 3, 101, 112])])
     }
 
+    fn alg_der(&self) -> Vec<u8> {
+        self.alg.clone().unwrap_or_else(Self::sig_alg)
+    }
+
     /// The `tbsCertList` encoding.
     pub fn tbs(&self) -> Vec<u8> {
         let version = integer(1);
-        let alg = Self::sig_alg();
+        let alg = self.alg_der();
         let entries: Vec<Vec<u8>> = self.entries.iter().map(Entry::encode).collect();
         let entry_refs: Vec<&[u8]> = entries.iter().map(Vec::as_slice).collect();
         let revoked = if entries.is_empty() {
@@ -326,7 +333,7 @@ impl CrlBuilder {
         let tbs = self.tbs();
         let mut sig = vec![0u8];
         sig.extend(&self.signature);
-        seq(&[&tbs, &Self::sig_alg(), &tlv(0x03, &sig)])
+        seq(&[&tbs, &self.alg_der(), &tlv(0x03, &sig)])
     }
 }
 

@@ -1568,3 +1568,17 @@ fn case_alt(w: &mut World, root: &[u8], uri: Vec<u8>) -> Assessment {
     );
     w.leaf(&by_ca(&[root, &der]), same)
 }
+
+#[test]
+fn a_crl_signed_with_id_alg_unsigned_is_never_used() {
+    // RFC 9925 4: id-alg-unsigned is never a valid signature, whatever a verifier says.
+    let mut w = World::new(vec![]);
+    let root = w.root_crl();
+    let mut crl = leaf_crl();
+    crl.alg = Some(common::seq(&[&common::oid(certpath::sig::ID_ALG_UNSIGNED)]));
+    let der = w.sign(&crl, INT_KEY);
+    assert_eq!(
+        w.leaf(&by_ca(&[&root, &der]), same),
+        Assessment::Undetermined(Cause::NoApplicableCrl)
+    );
+}

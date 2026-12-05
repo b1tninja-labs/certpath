@@ -1,12 +1,16 @@
 # certpath
 
-A first-party Rust RFC 5280 section 6 certification path validator: no I/O, no third-party dependency, built on berkit
-and x509read; the trust decision inputs (anchors, time, policy) are the caller's.
+A first-party Rust RFC 5280 section 6 certification path validator: no I/O, no third-party dependency, built on x509kit; the trust decision inputs (anchors, time, policy) are the caller's.
 
-**Status: plan and spine only.** Nothing validates a path yet. The crate contains `name()`, a `no_std` skeleton and a
-test suite whose job is to keep the plan honest: `ROADMAP.md` lists 111 obligations in 11 milestones, three are done
-(the spine itself) and the other 108 are ignored test stubs. It has no dependency today; `berkit`, `x509read` and
-`tlskit` are to be added as path dependencies once the siblings are committed (`ROADMAP.md` D1). `publish = false`.
+**Status (2026-12-04): the basic path checks are built; policy and name constraints are not.** `validate` runs RFC 5280
+6.1.3 (a) (signature through the caller's verifier, validity at the caller's time, revocation status from the caller,
+issuer chaining by the RFC 5280 7.1 name match) and 6.1.4 (k) to (o) (basic constraints, path length, keyCertSign,
+critical extensions) over a caller-supplied path. Name comparison is complete for ASCII values; other values are
+`Unsupported`. A path with policy mappings, policy constraints, inhibit anyPolicy or (in an intermediate) name
+constraints is refused, never accepted unprocessed. `ROADMAP.md` marks which obligations are `[ok]` (each with a test
+that fails when the behaviour regresses) and which are still stubs. The one dependency is the sibling `x509kit`, by
+relative path (`../x509kit`); the `tlskit` signature adapter is the separate package `extras/certpath-tlskit`.
+`publish = false`.
 
 ## What it will be, and will not be
 
@@ -27,8 +31,10 @@ parse CRLs or OCSP responses, read a clock, or do cryptography. `PLAN.md` has th
     cargo fmt --check
     cargo clippy --all-targets -- -D warnings
     cargo test
-    cargo doc --no-deps
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
     cargo build
     cargo +1.85 build
 
-Minimum supported Rust version: 1.85 (see `docs/msrv.md`). Contributing: `CONTRIBUTING.md`.
+The siblings `x509kit` and `berkit` are checked out beside this repository, as `.github/workflows/ci.yml` does. The
+adapter and its real-signature tests: `cd extras/certpath-tlskit && cargo test` (needs `../tlskit` beside this
+repository). Minimum supported Rust version: 1.85 (see `docs/msrv.md`). Contributing: `CONTRIBUTING.md`.

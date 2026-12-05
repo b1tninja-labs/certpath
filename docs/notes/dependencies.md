@@ -1,34 +1,35 @@
 # Dependencies
 
 Owner rule: no third-party dependency; path dependencies on first-party siblings are allowed (PORTFOLIO.md certpath row,
-2026-12-04).
+decision of 2026-12-04, recorded in the rows for x509kit, pemkit and certpath).
 
-| Sibling | Role | State on 2026-12-04 (read-only inspection) |
+| Sibling | Role | Declared |
 |---|---|---|
-| `berkit` (`D:/code/berkit/crates/berkit`) | DER reader | committed; `no_std`, no allocation, workspace with edition 2024, MSRV 1.85, same lint table |
-| `x509read` (`D:/code/berkit/crates/x509read`) | certificate field reader | **untracked** (`?? crates/x509read/`) with uncommitted ROADMAP and matrix edits by another agent; `no_std`; depends on `berkit` by path |
-| `tlskit` (`D:/code/tlskit`, workspace root package `tlskit`) | signature arithmetic, via `sigverify` | committed, `no_std` plus alloc, `publish = false` |
+| `x509kit` (`D:/code/x509kit`, repository `b1tninja-labs/x509kit`, public) | certificate and extension reader; replaces `x509read` | core crate: `x509kit = { path = "../x509kit" }` |
+| `berkit` (`D:/code/berkit/crates/berkit`, public) | DER reader | not named: x509kit declares `../berkit/crates/berkit`, so berkit is checked out beside both |
+| `tlskit` (`D:/code/tlskit`, private) | signature arithmetic, via `sigverify` | `extras/certpath-tlskit` only: `../../../tlskit` |
+| `pemkit` | PEM and key containers | not used by certpath (no PEM is read); checked out in the extras CI job only because `tlskit`'s workspace members name it |
 
-## Why nothing is declared yet
+x509kit re-exports berkit's `BitString`, `ObjectIdentifier` and `Arc`, which is all certpath's interface needs; building an
+`ObjectIdentifier` from bare octets needs berkit's `Mode`, so a caller that wants to do that adds berkit itself. The tests
+decode a `SubjectPublicKeyInfo` or a name from DER instead.
 
-1. `x509read` is not committed, so a fresh clone of `berkit` cannot supply it.
-2. The scaffold's worktree for this spine lives under `D:/temp/claude/wt/`, so a `path = "../berkit/crates/x509read"` does
-   not resolve there; the gates must pass in the worktree.
-3. `python -m projecthub shells workspace --help` (read) describes a Python mechanism only: editable installs of a sibling
-   so `pip install -e ".[dev]"` resolves it, with `--check` reporting siblings imported but undeclared. There is no Rust
-   equivalent in the help text; a Rust path dependency is Cargo's own `path =` key.
+## Layout
 
-The spine test `nostd::manifest_has_no_third_party_dependency` allows only `berkit`, `x509read` and `tlskit` by path, so adding
-them later is a one-line change to the manifest and nothing else.
+A fresh clone does not build until the siblings are beside it: `certpath/`, `x509kit/`, `berkit/` (and `tlskit/` for the
+extras). `.github/workflows/ci.yml` checks them out that way in every job, with `working-directory: certpath`. In a git
+worktree outside `D:/code` the siblings must be beside the worktree: this work built in `D:/temp/claude/wt/certpath-build`
+with directory junctions `x509kit`, `berkit` and `tlskit` beside it pointing at `D:/code` (Cargo resolves `../x509kit` and,
+from inside it, `../berkit/crates/berkit` through the junctions). `Cargo.lock` records `x509kit` and `berkit` as path
+packages; a change in a sibling changes this crate's build, and the siblings' tests are not run from here.
 
-## When declared
+`tests/nostd.rs::manifest_has_no_third_party_dependency` allows one dependency in the core manifest (`x509kit`, by path)
+and three in the extras manifest (`certpath`, `x509kit`, `tlskit`, by path); `tests/build.rs` checks that the manifest names
+the sibling by relative path, that it does not name `tlskit` or `berkit`, and that every CI job checks out both siblings.
 
-```toml
-[dependencies]
-berkit = { path = "../berkit/crates/berkit" }
-x509read = { path = "../berkit/crates/x509read" }
-```
+## CI credentials
 
-`tlskit` is added only with the adapter (D4). CI must check the siblings out beside this repository (`actions/checkout`
-with `path:`); the three repositories each have an `origin` on github.com/b1tninja-labs (observed 2026-12-04, nothing pushed by this work), but `x509read` is not committed, so the checkout cannot work yet (D1). `Cargo.lock` then records the siblings
-as path packages, and a sibling edit changes this crate's build: the siblings' tests are not run from here.
+`x509kit` and `berkit` are public: no token. `tlskit` is private: the `extras` job reads the repository secret
+`SIBLINGS_TOKEN` (a read-only token for `b1tninja-labs/tlskit`). **The owner creates it; this work created no secret.** Until it
+exists the `extras` job fails at checkout and the other jobs are unaffected. tlskit's own workflows record that its public
+siblings need no token.

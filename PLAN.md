@@ -1,8 +1,11 @@
 # certpath: RFC 5280 path validation, built from the specifications
 
-Status (2026-12-04): **plan and spine only.** `ROADMAP.md` holds 111 rows in 11 milestones; three are `[ok]` (the
-matrix check, the build constraints, the documentation sync) and 108 are ignored stubs. No certificate is read and no
-path is validated.
+Status (2026-12-04): **M1 to M5 in part are built.** `ROADMAP.md` holds the rows; the `[ok]` ones each have a test that
+fails when the behaviour regresses (mutation-checked, `docs/notes/robustness.md`). `validate` checks the signature
+through the caller's verifier, the validity period, revocation status from the caller, issuer chaining, basic
+constraints, path length, key usage and critical extensions. Not built: policy processing (M7), name constraints
+(M6), hostname verification (M9), the Unicode tables for non-ASCII names (D3), limbo and Wycheproof (M10). An extension
+whose processing is not built refuses the path rather than being ignored.
 
 ## The idea
 
@@ -11,7 +14,7 @@ The portfolio needs a Rust certification path validator for `tlskit`'s command-l
 `pkix` is Python. `certpath` is the missing Rust piece, scoped as `pkix` is: **RFC 5280 section 6 and nothing else.**
 
 **Owner rules (2026-12-04):** first-party code only, no third-party dependency; path dependencies on sibling first-party
-crates are allowed (`berkit` for DER, `x509read` for certificate fields, `tlskit` for signature arithmetic); `unsafe`
+crates are allowed (`x509kit` for certificate fields, which brings `berkit` for DER; `tlskit` for signature arithmetic, in the adapter package only); `unsafe`
 forbidden; `no_std` plus `alloc` for the core. Facts come from the specifications through `primarysource`.
 
 ## Scope
@@ -23,8 +26,8 @@ In:
   the target.
 - Trust anchor information as four values or taken from a certificate (RFC 5280 section 6.1.1 (d)); anchors are inputs.
 - The validation time as an input. There is no clock in the crate.
-- Signature checking through a **caller-supplied verifier trait**. A `tlskit::sigverify`-backed adapter is a row
-  (M10), not the design: `sigverify` is shaped for TLS signature schemes and cannot express every X.509 algorithm
+- Signature checking through a **caller-supplied verifier trait** (`SignatureVerifier`). The `tlskit::sigverify`-backed
+  adapter is the separate package `extras/certpath-tlskit` (D4 answered below), not the design: `sigverify` is shaped for TLS signature schemes and cannot express every X.509 algorithm
   (`ROADMAP.md` D4, `docs/notes/signature-delegation.md`).
 - Issuer and subject chaining by name comparison (RFC 5280 section 7.1: DN matching with the RFC 4518 string
   preparation, section 7.3 for domainComponent, and the RFC 9549 forms for DNS names and email).
@@ -46,7 +49,7 @@ Out, deliberately, with the reason:
 
 | Not built | Reason |
 |---|---|
-| A maximal X.509 parser | `x509read` reads the certificate fields; only the extension decoders section 6 needs are written here (D2). |
+| A maximal X.509 parser | `x509kit` reads the certificate fields and decodes the extensions; certpath adds none (D2 answered: the decoders live in x509kit). |
 | Own cryptography | The portfolio's primitives are in `tlskit`; the verifier trait keeps `certpath` free of them. |
 | Path building and AIA fetching | RFC 5280 section 6.1 says the procedure for obtaining the path is outside its scope; the caller supplies the path. |
 | CRL and OCSP parsing, fetching and validation (section 6.3) | Revocation inputs are the caller's; building a CRL checker doubles the project. RFC 10007 matters to whoever builds one. |
@@ -63,7 +66,7 @@ Out, deliberately, with the reason:
 rows build toward; the names are not fixed. The state variables of 6.1.2 live in one explicit struct so each step row
 is a function on that struct, testable in isolation.
 
-**Borrowing.** The certificate view borrows the caller's DER through `x509read`; the exact `tbsCertificate` octets
+**Borrowing.** The certificate view borrows the caller's DER through `x509kit`; the exact `tbsCertificate` octets
 are what the verifier receives, so nothing is re-encoded.
 
 **Fail closed.** Unknown is not valid: an unsupported algorithm, an undecodable critical extension, an unknown
@@ -72,11 +75,24 @@ revocation answer and an unconstrainable name form are failures, each distinct.
 **Bounded work.** The path length, the SAN count, the subtree count and the policy graph all have explicit bounds
 (`robustness` rows), because RFC 9618's motivating failure was unbounded policy growth.
 
+## D4 answered: the adapter is a separate package
+
+PORTFOLIO (2026-12-04) fixes that certpath must not depend on tlskit. Two homes were weighed: a Cargo workspace member
+`certpath-tlskit` in this repository, or a package under `extras/` with its own empty `[workspace]` table. The first
+makes the workspace's lockfile resolve tlskit (and its workspace) for every build of the core crate, so every CI job and
+every contributor would need a tlskit checkout, and a private one. The second keeps the core's dependency graph at
+`x509kit` and `berkit`: `extras/certpath-tlskit` is a package of its own that depends on `certpath` (`../..`), `tlskit`
+(`../../../tlskit`) and `x509kit`; it is built and tested by its own CI job and its manifest is checked by
+`tests/nostd.rs::manifest_has_no_third_party_dependency`. It maps the X.509 signature algorithm identifiers that
+`sigverify` can verify (RSA PKCS#1 v1.5 with SHA-256, 384, 512; ECDSA with SHA-256 and SHA-384; SHA-1 only with
+`allow_legacy`) onto TLS signature schemes and reports the rest, including RSASSA-PSS (its parameters are not read),
+Ed25519, P-521 and DSA, as `Unsupported`.
+
 ## Ladder
 
 Each milestone is a group of rows that can close together; the dependencies are written in the rows and checked.
 
-1. **M0 Spine** (done): matrix, its check, sources, build constraints.
+1. **M0 Spine** (done): matrix, its check, sources, build constraints. Rows flip to `[ok]` only with a test that fails on regression; progress is in `ROADMAP.md`.
 2. **M1 Reading**: path dependencies, certificate view, extension lookup, the eleven extension decoders.
    Blocked on D1 (siblings must be committed).
 3. **M2 Inputs and trust anchors**: path input, time, anchors, initial policy and name inputs, state variables.

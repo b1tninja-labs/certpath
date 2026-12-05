@@ -1,6 +1,7 @@
 # Crate layout
 
-A single crate: `Cargo.toml`, `src/lib.rs`, `tests/`, `docs/`. Today `src/` holds only `lib.rs` with `name()`.
+A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapter package `extras/certpath-tlskit` (its own
+`Cargo.toml` with an empty `[workspace]`, so it is not a member of any workspace and the core crate never resolves tlskit).
 
 - Library code lives under `src/`, one flat module per file. `lib.rs` holds the crate documentation, the module
   declarations and the re-exports; the crate is `#![no_std]` with `extern crate alloc`.
@@ -9,17 +10,23 @@ A single crate: `Cargo.toml`, `src/lib.rs`, `tests/`, `docs/`. Today `src/` hold
 - Lints are configured in the manifest (`[lints]`), not with `#![...]` attributes scattered in files.
 - `ROADMAP.md` is the obligation matrix, `docs/sources.md` the specification spine, `docs/notes/<area>.md` the
   per-area reading record.
-- Dependencies: none today. Planned: path dependencies on `berkit`, `x509read` and (adapter only) `tlskit`
-  (`ROADMAP.md` D1, `docs/notes/dependencies.md`).
+- Dependencies: the core crate has one, `x509kit` by relative path (`../x509kit`, which brings `berkit`), declared in
+  `Cargo.toml`; `tlskit` appears only in `extras/certpath-tlskit` (`ROADMAP.md` D1 and D4, `docs/notes/dependencies.md`).
+- `tests/common/mod.rs` is shared test support (a small DER writer for certificates with chosen fields, verifiers that
+  record or decide by table); `tests/support/pkits.rs` is the PKITS harness shared with the extras package;
+  `tests/data/chains` holds the OpenSSL-built fixtures with their provenance (`docs/notes/oracles.md`).
 
-## Planned modules
+## Modules
 
-Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Add a module by
-creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and flipping its rows in the same change.
+Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
+`inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `basic`, `usage`, `critical` and
+`result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `nameconstraints`, `policy` and
+`hostname` are stubs only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
+flipping its rows in the same change.
 
 | Module | Role | Milestone |
 |---|---|---|
-| `reader` | certificate view over `x509read`, extension lookup and decoders | M1 |
+| `reader` | certificate view over `x509kit`, extension lookup and decoders (x509kit's) | M1 |
 | `oids` | the extension and algorithm OIDs the algorithm consults | M1 |
 | `inputs`, `anchor` | the section 6.1.1 inputs, trust anchors, the 6.1.2 state | M2 |
 | `names` | DN, dNSName, rfc822Name, URI host and IP comparison | M3 |
@@ -51,3 +58,4 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `results.md` | the error and output design |
 | `conformance.md` | PKITS, x509-limbo, Wycheproof, RFC 5280 appendix C |
 | `robustness.md` | the sweeps and bounds planned |
+| `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |

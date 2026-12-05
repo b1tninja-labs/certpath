@@ -14,7 +14,19 @@ None of these is in the repository. Facts below were checked on 2026-12-04 unles
   all passing in `pkix` on 2026-11-13. Cases that need revocation data use CRLs; certpath takes revocation as data, so the
   harness answers from the CRL contents (row `conformance::pkits_revocation_cases_via_caller_status`).
 - `nist_search` errored ("index has schema version 1; this primarysource reads version 2"), so no PKITS section was read
-  through the tools. Which case ids need no revocation data is **unverified** until PKITS.pdf is read.
+  through the tools, and PKITS.pdf is not under `D:/reference/nist/corpus`. **Wired 2026-12-04 (`tests/support/pkits.rs`,
+  `tests/data/pkits_cases.tsv`):** the data zip is in pkix's cache (`%LOCALAPPDATA%\pkix\pkits\PKITS_data.zip`, sha256
+  as above, verified), extracted outside the tree to a directory named by `CERTPATH_PKITS_DIR`; the case table is pkix's
+  record of PKITS.pdf (`D:/code/pkix/tests/pkits_cases.py`), a second-hand reading. Sections run: 4.1 (signatures), 4.2
+  (validity), 4.3 (name chaining), 4.5 (self-issued), 4.6 (basic constraints and path length), 4.7 (key usage), 4.16
+  (private extensions): 57 cases, of which DSA (4.1.4 to 4.1.6) and five of 4.5 (path unverified) are not run, and
+  3 (4.5.2, 4.7.4, 4.7.5) are expected valid here though PKITS says invalid, because their invalidity is CRL-driven (found
+  empirically: the harness expects acceptance and fails if that changes). Result: 47 cases pass with an accept-all
+  verifier in the core crate (4.1.2 to 4.1.6, which depend on signatures, and the five unverified 4.5 cases are not run), 49 with real signatures in
+  `extras/certpath-tlskit` (RSA 1024, SHA-1, through the adapter's legacy switch). Sections 4.4 and 4.14 and 4.15
+  (CRLs), 4.8 to 4.12 (policy) and 4.13 (name constraints) are not run: revocation data is not parsed here and policy and
+  name constraint processing are not built. The row `conformance::pkits_non_revocation_cases` is `[ok]` for that
+  subset; without the corpus the test prints that it skipped and passes, which is why `CERTPATH_PKITS_REQUIRED=1` exists.
 - PKITS predates RFC 9549 and RFC 9618. An expected result that depends on a name or policy rule changed since must be
   checked against the amended text.
 
@@ -32,6 +44,13 @@ action of the row: read the schema.
 C2SP Wycheproof has no X.509 path vectors (per `tlskit`'s survey, not re-verified here). It applies to the verifier adapter
 only: RSA and ECDSA signature files. `tlskit` converted them with a script outside its tree to tab-separated text
 parsed by `std` only, which is the model.
+
+## The 40 real CA certificates and the OpenSSL chains
+
+x509kit's `tests/data/real` (40 certificates, read in place, not copied): `extras/certpath-tlskit/tests/real.rs` validates
+each as a one-certificate path anchored on itself, at its own notBefore, against `openssl verify` captured once
+(`extras/certpath-tlskit/tests/data/real_roots_oracle.txt`). The chains under `tests/data/chains` are generated with Git's
+OpenSSL (`docs/notes/oracles.md`).
 
 ## RFC 5280 appendix C
 

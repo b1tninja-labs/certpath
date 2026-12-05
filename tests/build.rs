@@ -1,8 +1,44 @@
-//! Stubs for the open `ROADMAP.md` rows of the `build` module. Fill a stub in when its row is built; never delete it.
+//! The sibling path dependencies resolve the way the CI workflow lays them out.
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+use std::path::Path;
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
+        .unwrap_or_else(|e| panic!("{rel}: {e}"))
+        .replace("\r\n", "\n")
+}
+
 #[test]
-#[ignore = "not implemented: path dependencies resolve from a fresh checkout"]
 fn path_dependencies_resolve_from_a_fresh_checkout() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // The manifest names the sibling by a relative path, and nothing else, and does not name tlskit or berkit.
+    let manifest = read("Cargo.toml");
+    assert!(manifest.contains("x509kit = { path = \"../x509kit\" }"));
+    let code: Vec<&str> = manifest
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect();
+    assert!(
+        !code.iter().any(|l| l.contains("tlskit")),
+        "the core crate does not depend on tlskit"
+    );
+    assert!(
+        !code.iter().any(|l| l.contains("berkit")),
+        "berkit comes through x509kit"
+    );
+    // The sibling the path names is a checkout beside this repository (this test runs only if it resolved).
+    let sibling = Path::new(env!("CARGO_MANIFEST_DIR")).join("../x509kit/Cargo.toml");
+    assert!(sibling.exists(), "{} is missing", sibling.display());
+    // CI checks the repository out into certpath/ and each sibling beside it, in every job that runs cargo.
+    let ci = read(".github/workflows/ci.yml");
+    let cargo_jobs = ci.matches("working-directory: certpath").count();
+    assert!(cargo_jobs > 0);
+    let jobs = ci.matches("runs-on:").count();
+    for sibling in ["x509kit", "berkit"] {
+        let checkouts = ci
+            .matches(&format!("repository: b1tninja-labs/{sibling}"))
+            .count();
+        assert_eq!(checkouts, jobs, "every job checks out {sibling}");
+    }
+    // Only the extras job reads a secret, and only for the private tlskit checkout.
+    assert_eq!(ci.matches("secrets.SIBLINGS_TOKEN").count(), 1);
 }

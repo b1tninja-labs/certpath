@@ -112,14 +112,25 @@ fn dependency_entries(manifest: &str) -> Vec<(String, String)> {
 
 #[test]
 fn manifest_has_no_third_party_dependency() {
-    // The only dependencies the plan allows are first-party siblings by path.
-    const ALLOWED: [&str; 3] = ["berkit", "x509read", "tlskit"];
-    for (table, line) in dependency_entries(&read("Cargo.toml")) {
-        let name = line.split('=').next().unwrap_or("").trim();
-        assert!(
-            ALLOWED.contains(&name) && line.contains("path ="),
-            "{table}: {line} is not a first-party path dependency"
-        );
+    // The core crate's only dependency is the first-party sibling x509kit, by path (berkit comes through it).
+    // The tlskit adapter is a separate package under extras/, whose manifest may name only certpath, x509kit and
+    // tlskit, also by path.
+    let manifests = [
+        ("Cargo.toml", &["x509kit"][..]),
+        (
+            "extras/certpath-tlskit/Cargo.toml",
+            &["certpath", "x509kit", "tlskit"][..],
+        ),
+    ];
+    for (file, allowed) in manifests {
+        let text = std::fs::read_to_string(root().join(file)).unwrap_or_default();
+        for (table, line) in dependency_entries(&text) {
+            let name = line.split('=').next().unwrap_or("").trim();
+            assert!(
+                allowed.contains(&name) && line.contains("path ="),
+                "{file} {table}: {line} is not a first-party path dependency"
+            );
+        }
     }
     // The checker sees a registry dependency and a dev-dependency.
     let bad = "[dependencies]\nserde = \"1\"\n[dev-dependencies]\nberkit = { path = \"../berkit\" }\nrand = { path = \"../rand\" }\n";

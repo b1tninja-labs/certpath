@@ -3,10 +3,17 @@ name = "certpath"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-description = "A first-party Rust RFC 5280 section 6 certificate path validator: no I/O, no third-party dependency, built on berkit and x509read; the trust decision inputs (anchors, time, policy) are the caller's."
+description = "A first-party Rust RFC 5280 section 6 certificate path validator: no I/O, no third-party dependency, built on x509kit; the trust decision inputs (anchors, time, policy) are the caller's."
 license = "Apache-2.0"
 readme = "README.md"
 publish = false # remove once the name is confirmed free: python names.py --crates certpath
+
+# First-party sibling path dependency only, no crates.io dependency of any kind: `x509kit` (the X.509 reader, itself
+# built on berkit) is a sibling checkout at ../x509kit, each of them beside this repository (the portfolio convention,
+# PORTFOLIO.md 2026-12-04; docs/notes/dependencies.md). certpath does not name berkit and does not depend on tlskit:
+# the signature adapter lives in extras/certpath-tlskit, outside this package's dependency graph.
+[dependencies]
+x509kit = { path = "../x509kit" }
 
 [lints.rust]
 unsafe_code = "forbid"

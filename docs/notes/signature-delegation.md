@@ -21,11 +21,20 @@ are TLS alerts (`Error::Alert`). `tlskit`'s own note (`docs/notes/sigverify.md`)
 - The error type is an alert enumeration; the adapter maps it onto three outcomes.
 - Unsupported: P-521, EdDSA, DSA (PKITS exercises DSA; `pkix` verifies it under a legacy policy).
 
-## Decision
+## Decision (built 2026-12-04)
 
-The core defines its own `Verifier` trait (M4: accepted, rejected, unsupported, plus the data a path step has) and
-carries no cryptography. The tlskit adapter is a row (M10) because it forces a path dependency on all of `tlskit` and
-widening `sigverify` or the adapter's placement is the owner's call (D4). Rejection-of-unsigned (RFC 9925 4) belongs
-before the verifier is called: id-alg-unsigned is not forwarded.
+The core defines `SignatureVerifier` (one method, `verify(&SignatureRequest) -> Verdict` with `Accepted`, `Rejected` and
+`Unsupported`) and carries no cryptography. The request holds the working key (`WorkingKey`: the SPKI as published, the
+algorithm and the effective parameters after RFC 5280 6.1.4 (e) and (f) inheritance), the certificate's signature
+algorithm identifier, the exact `tbsCertificate` octets from the input and the `signatureValue` octets.
+`id-alg-unsigned` (RFC 9925 4) never reaches the verifier: the path fails first with `Reason::UnsignedAlgorithm`. The
+outer and inner signature algorithm identifiers are compared byte for byte by x509kit at read time (RFC 5280 4.1.1.2), and a
+difference is an unreadable certificate.
 
-`no_std` holds: `tlskit` is `no_std` plus alloc, as is `certpath`.
+The tlskit adapter is `extras/certpath-tlskit` (D4, `PLAN.md`): `TlskitVerifier` maps `sha256/384/512WithRSAEncryption`,
+`ecdsa-with-SHA256` and `ecdsa-with-SHA384` (and SHA-1 RSA under `allow_legacy`) to the TLS schemes and verifies under
+`ProtocolVersion::Tls12` rules. Results recorded on 2026-12-04 (`extras/certpath-tlskit/tests/real.rs`): the OpenSSL-built
+P-256 and RSA-2048 chains verify and a flipped octet does not; of the 40 real CA certificates of x509kit's fixtures,
+openssl verifies 26 as self-signed: 17 verify under the adapter, 8 are `Unsupported` (SHA-1, MD2, MD5, ECDSA with
+SHA-512) and 1 (SHA-256 ECDSA under a P-384 key) is one that `sigverify` refuses as a hash weaker than the curve, which verifies
+with `allow_legacy`; none is rejected that openssl accepts. The other 14 are intermediates whose issuer is not in the set.

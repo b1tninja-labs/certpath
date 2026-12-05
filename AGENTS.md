@@ -6,8 +6,10 @@ ladder, `ROADMAP.md` the obligation matrix and the open owner decisions, `docs/s
 This file takes precedence over `D:\code\AGENTS.md` for work in this project. Read `docs/layout.md` before adding
 modules.
 
-Status: plan and spine only. The scaffold's `name()` is the only code; every row of `ROADMAP.md` but the three spine
-rows is an ignored stub.
+Status (2026-12-04): the spine plus milestones M1 to M5 in part are built: `validate` runs RFC 5280 6.1.3 (a) and 6.1.4
+(k) to (o), 6.1.5 (f) over a caller-supplied path with the caller's verifier and revocation lookup. Policy processing,
+name constraints, hostname verification and the Unicode tables for non-ASCII names are not built; `ROADMAP.md` marks
+exactly which rows are `[ok]`. A path that carries an extension whose processing is not built is refused, never accepted.
 
 The crate is a no-I/O core. The caller supplies the certificates, the trust anchors, the validation time, the policy
 inputs, the revocation answers and the signature verifier. Sockets, clocks, files, certificate stores, path building
@@ -15,21 +17,30 @@ and CRL or OCSP fetching stay out of the core.
 
 ## Commands
 
-Run from this directory (or the worktree that holds it), never from `D:\code`:
+Run from this directory (or the worktree that holds it), never from `D:\code`. The siblings `x509kit` and `berkit`
+must be checked out beside this repository (`../x509kit`, `../berkit`; in a worktree outside `D:/code`, beside the
+worktree), as `.github/workflows/ci.yml` lays them out:
 
     cargo fmt --check
     cargo clippy --all-targets -- -D warnings
     cargo test
-    cargo doc --no-deps          # with RUSTDOCFLAGS=-D warnings
+    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
     cargo build                  # the no_std build
     cargo +1.85 build            # the MSRV build
 
+The tlskit adapter and the real-signature tests are a separate package, `extras/certpath-tlskit` (it needs `../tlskit`
+beside this repository too): run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`
+from that directory. NIST PKITS runs only with `CERTPATH_PKITS_DIR` set to the extracted corpus (see
+`tests/support/pkits.rs`); `CERTPATH_PKITS_REQUIRED=1` turns a missing corpus into a failure.
+
 ## Invariants
 
-1. **First-party only (owner, 2026-12-04).** `[dependencies]` and `[dev-dependencies]` hold nothing but path
-   dependencies on the sibling first-party crates `berkit`, `x509read` and `tlskit`
-   (`tests/nostd.rs::manifest_has_no_third_party_dependency` checks it). No ASN.1 codec, hash or big-integer code is
-   written here: DER is `berkit`, certificate fields are `x509read`, signatures are the caller's verifier.
+1. **First-party only (owner, 2026-12-04).** The core crate's `[dependencies]` hold one path dependency, the sibling
+   `x509kit` (which brings `berkit`), and nothing else, `[dev-dependencies]` included; it does **not** depend on
+   `tlskit`. The adapter package `extras/certpath-tlskit` may name only `certpath`, `x509kit` and `tlskit`
+   (`tests/nostd.rs::manifest_has_no_third_party_dependency` checks both manifests). No ASN.1 codec, hash or
+   big-integer code is written here: DER is `berkit`, certificate fields are `x509kit`, signatures are the caller's
+   verifier.
 2. **The matrix and the code agree.** `ROADMAP.md` rows are `Status | Obligation | Anchor | Test`. A row is `[ok]` only
    when the tests it names exist and would fail if the behaviour regressed. Tests for unbuilt rows are
    `#[ignore = "not implemented: ..."]` stubs under `tests/`; fill them in, never delete them.
@@ -55,7 +66,8 @@ Run from this directory (or the worktree that holds it), never from `D:\code`:
 - Never run `cargo fmt` or `cargo clippy --fix` outside this directory.
 - Do not raise `rust-version` without updating `clippy.toml`, `docs/msrv.md` and CI together.
 - Do not add a dependency without saying why in the commit message; the first-party siblings are the only allowed ones.
-- `D:\code\berkit` is another agent's tree: read it, never edit or commit there.
+- `D:\code\berkit`, `D:\code\x509kit` and `D:\code\tlskit` are other agents' trees: read them, never edit or commit
+  there. A defect in one is a precise request in the report, not a patch here.
 - `ROADMAP.md` carries the matrix; keep the owner decisions below it as prose, not as table rows.
 - Write scratch output outside the repository; `git add -A` will commit it.
 - A test that cannot fail is not a test: break the code once, watch it fail, revert.

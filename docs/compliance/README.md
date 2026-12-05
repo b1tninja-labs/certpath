@@ -6,7 +6,7 @@ excluded, only prioritised. The three tables here say, statement by statement, w
 
 | File | Rows | ok | partial | open | na | deviation |
 |---|---|---|---|---|---|---|
-| rfc5280.tsv | 335 | 157 | 16 | 9 | 153 | 0 |
+| rfc5280.tsv | 335 | 159 | 17 | 6 | 153 | 0 |
 | rfc9525.tsv | 34 | 17 | 0 | 0 | 16 | 1 |
 | rfc6960.tsv | 35 | 23 | 2 | 0 | 10 | 0 |
 
@@ -62,8 +62,9 @@ Differences the owner may want to decide (none is a deviation row yet, because n
 
 - RFC 6960 section 3.2 item 6 says nextUpdate is greater than the current time; certpath accepts a time equal to nextUpdate
   (section 4.2.2.1 calls only an earlier nextUpdate unreliable). One instant.
-- A critical cRLDistributionPoints, authorityInfoAccess, authorityKeyIdentifier or subjectKeyIdentifier extension is an
-  unrecognised critical extension and fails the path (allowed by 4.2 paragraph 1; B8 below would change it).
+- A critical authorityInfoAccess extension is an unrecognised critical extension and fails the path (allowed by 4.2
+  paragraph 1). A critical cRLDistributionPoints, authorityKeyIdentifier or subjectKeyIdentifier is judged by its decoding
+  (backlog B8, built 2026-12-05).
 - RFC 5280 4.2.1.10 paragraph 10 asks that x400Address constraints be applied; certpath rejects the path instead (4.2.1.10
   paragraph 4 allows "process or reject").
 
@@ -74,13 +75,13 @@ Effort guesses: S under a day, M a few days, L a week or more. The open rows are
 
 | # | Item | Rows it closes | Effort |
 |---|---|---|---|
-| B8 | Recognise the key identifier extensions (and treat a critical cRLDistributionPoints by its decoding): 4.2 paragraph 5 | RFC5280§4.2¶5 | S |
-| B7 | Measure and enforce the ASN.1 `ub-*` bounds of appendix A | RFC5280§A.1¶162 | S |
+| B8 | Recognise the key identifier extensions (and treat a critical cRLDistributionPoints by its decoding): 4.2 paragraph 5. **Built 2026-12-05**, with the opt-in AKI against issuer SKI check | RFC5280§4.2¶5 | S |
+| B7 | Measure and enforce the ASN.1 `ub-*` bounds of appendix A. **Built 2026-12-05** as an opt-in strict profile (`Inputs::strict_profile`, off by default); the row is `partial` | RFC5280§A.1¶162 | S |
 | B5 | Opt-in strict profile mode over x509kit's lint (every MUST of the `certificate issuer` rows that the lint covers: serial, unique ids, key usage, key identifiers, criticality of name constraints, policy constraints, inhibitAnyPolicy, subjectAltName shape) | about 30 `na` issuer rows become checkable | M |
 | B3 | IRI to URI mapping and URI normalisation (7.4), IDN hosts in URI names | RFC5280§7.4 (6 rows) | M |
 | B6 | RFC 5914 TrustAnchorInfo and CertPathControls | RFC5937§2¶2 | M |
 | B2 | IDNA2008: U-label to A-label conversion and A-label validity for references and domainComponent values (RFC 9549 2.3, 2.4; RFC 9525 6.3 paragraph 3, today D9), which would let the D9 deviation row become `ok` | RFC9525§6.3¶3, RFC5280§7.1¶7, 7.2¶13 | L |
-| B1 | RFC 4518 preparation of TeletexString, BMPString and UniversalString (T.61 and UCS transcodings) | RFC5280§4.1.2.6¶7, §7.1¶1b | L |
+| B1 | RFC 4518 preparation of TeletexString, BMPString and UniversalString (T.61 and UCS transcodings). **Built 2026-12-05** for BMPString and UniversalString and for TeletexString as the opt-in Latin-1 reading (`TeletexMapping::Latin1`); the T.61 repertoire is not built (not in the corpus) | RFC5280§4.1.2.6¶7 done, §7.1¶1b `partial` | L |
 | B4 | CRL fetching, cache update and freshestCRL-driven delta selection (6.3.3 (a)) in a member crate with I/O | RFC5280§6.3.3¶3, ¶5 | L |
 
 Not tabulated as a row, because the text is not a statement of this specification but is a gap against the owner goal:

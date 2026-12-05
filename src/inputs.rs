@@ -8,6 +8,7 @@ use crate::anchor::TrustAnchor;
 use crate::basic;
 use crate::critical::{self, Position};
 use crate::name_constraints::{DEFAULT_WORK_LIMIT, NameConstraintState, NameKind};
+use crate::names::{NameOptions, TeletexMapping};
 use crate::policy::{PolicyInputs, PolicyOid, PolicyState, UserPolicySet};
 use crate::result::{Error, Reason, Step};
 use crate::sig::WorkingKey;
@@ -101,6 +102,14 @@ pub struct Inputs<'a> {
     /// The budget of name matching work for the whole path ([`DEFAULT_WORK_LIMIT`] by default): a path that needs
     /// more is refused with [`Reason::NameConstraintLimit`].
     pub name_work_limit: u64,
+    /// What a `TeletexString` in a name means when names are compared for chaining, self-issuance and name
+    /// constraints (RFC 4518 2.1 leaves it local): [`TeletexMapping::Refuse`] by default, which fails closed.
+    pub teletex_mapping: TeletexMapping,
+    /// Opt-in strict profile checks, off by default because real certificates break them (see
+    /// [`crate::profile`]): the ASN.1 upper bounds of RFC 5280 Appendix A on the issuer and subject names
+    /// ([`Reason::UpperBoundExceeded`]) and the consistency of `authorityKeyIdentifier` with the issuer's
+    /// `subjectKeyIdentifier` ([`Reason::KeyIdentifierMismatch`]). Not part of RFC 5280 section 6.
+    pub strict_profile: bool,
 }
 
 impl Inputs<'_> {
@@ -121,6 +130,16 @@ impl Inputs<'_> {
             names: NameInputs::new(),
             anchor_constraints: AnchorConstraints::Ignore,
             name_work_limit: DEFAULT_WORK_LIMIT,
+            teletex_mapping: TeletexMapping::Refuse,
+            strict_profile: false,
+        }
+    }
+
+    /// The local choices of the name comparison these inputs select.
+    #[must_use]
+    pub const fn name_options(&self) -> NameOptions {
+        NameOptions {
+            teletex: self.teletex_mapping,
         }
     }
 }
@@ -173,6 +192,7 @@ impl<'a> PathState<'a> {
             name_constraints.permit_nothing(kind);
         }
         name_constraints.set_work_limit(inputs.name_work_limit);
+        name_constraints.set_name_options(inputs.name_options());
         let mut policy_inputs = inputs.policy;
         let mut max_path_length = n;
         // RFC 5937 3.2, only when the caller opted in and the anchor came from a certificate.

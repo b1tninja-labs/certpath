@@ -34,6 +34,11 @@ fn recognised_set_is_declared_once() {
         oids::POLICY_MAPPINGS,
         oids::POLICY_CONSTRAINTS,
         oids::INHIBIT_ANY_POLICY,
+        // RFC 5280 4.2 paragraph 5 (backlog B8): the key identifiers are recognised, decoded and otherwise unused; so is
+        // cRLDistributionPoints, which the CRL checker reads.
+        oids::SUBJECT_KEY_IDENTIFIER,
+        oids::AUTHORITY_KEY_IDENTIFIER,
+        oids::CRL_DISTRIBUTION_POINTS,
     ] {
         assert_eq!(
             class_of(arcs, Position::Intermediate),
@@ -56,13 +61,8 @@ fn recognised_set_is_declared_once() {
         class_of(oids::NAME_CONSTRAINTS, Position::Target),
         Class::Processed
     );
-    // Everything else, including the key identifiers and distribution points the algorithm never reads.
-    for arcs in [
-        UNKNOWN,
-        oids::SUBJECT_KEY_IDENTIFIER,
-        oids::AUTHORITY_KEY_IDENTIFIER,
-        oids::CRL_DISTRIBUTION_POINTS,
-    ] {
+    // Everything else, including authorityInfoAccess, which the algorithm never reads.
+    for arcs in [UNKNOWN, oids::AUTHORITY_INFO_ACCESS] {
         assert_eq!(
             class_of(arcs, Position::Intermediate),
             Class::Unrecognised,

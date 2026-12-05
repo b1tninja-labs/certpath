@@ -17,6 +17,7 @@ use crate::critical::{self, Position};
 use crate::inputs::{Inputs, PathState};
 use crate::names::{self, NameError};
 use crate::policy::{PolicyFailure, PolicyOutput};
+use crate::profile;
 use crate::reader::CertView;
 use crate::revocation::{self, RevocationStatus, Status};
 use crate::sig::{self, SignatureRequest, SignatureVerifier, Verdict, WorkingKey};
@@ -135,6 +136,12 @@ pub enum Reason {
     NameConstraintLimit,
     /// The target does not permit the caller's purpose.
     PurposeNotPermitted,
+    /// Under [`Inputs::strict_profile`]: an attribute of the issuer or subject name breaks the `SIZE` constraint of
+    /// its type in RFC 5280 Appendix A.1 (the `ub-*` upper bounds, [`crate::profile::Bound`]).
+    UpperBoundExceeded,
+    /// Under [`Inputs::strict_profile`]: the certificate's `authorityKeyIdentifier` `keyIdentifier` differs from the
+    /// `subjectKeyIdentifier` of its issuer (RFC 5280 4.2.1.1, 4.2.1.2).
+    KeyIdentifierMismatch,
 }
 
 /// A failed validation: the step, the path position and the reason.
@@ -216,10 +223,17 @@ pub fn validate<'a>(
         working_issuer_name: mut issuer_name,
         mut max_path_length,
     } = PathState::initialise(n, anchor, inputs)?;
+    // The certificate that issued the one being read: the anchor's, when it was taken from a certificate.
+    let mut previous: Option<CertView<'a>> = anchor.certificate;
     for (i, der) in path.iter().enumerate() {
         let last = i + 1 == n;
         let cert = CertView::read(der, &inputs.read_policy)
             .map_err(|_| err(Step::Reading, i, Reason::Unreadable))?;
+        // Opt-in strict profile (`Inputs::strict_profile`): not a step of RFC 5280 section 6.
+        if inputs.strict_profile {
+            strict_profile(i, &cert, previous.as_ref(), inputs)?;
+        }
+        previous = Some(cert);
         // 6.1.3 (a) (1)
         signature_step(&cert, &key, verifier).map_err(|r| err(Step::Signature, i, r))?;
         // 6.1.3 (a) (2)
@@ -246,7 +260,7 @@ pub fn validate<'a>(
             }
         }
         // 6.1.3 (a) (4)
-        if !chain::issuer_is_working_name(cert.issuer(), issuer_name)
+        if !chain::issuer_is_working_name_with(cert.issuer(), issuer_name, inputs.name_options())
             .map_err(|e| err(Step::IssuerName, i, name_reason(e)))?
         {
             return Err(err(Step::IssuerName, i, Reason::IssuerMismatch));
@@ -255,7 +269,7 @@ pub fn validate<'a>(
         let self_issued = if last {
             false
         } else {
-            names::self_issued(cert.subject(), cert.issuer())
+            names::self_issued_with(cert.subject(), cert.issuer(), inputs.name_options())
                 .map_err(|e| err(Step::PathLength, i, name_reason(e)))?
         };
         if !self_issued {
@@ -305,6 +319,26 @@ pub fn validate<'a>(
         path_len: n,
         policy,
     })
+}
+
+/// The opt-in strict profile checks of [`crate::profile`] for the certificate at `index`, whose issuer is `issuer`
+/// when known: the upper bounds on both names, then the key identifier consistency.
+fn strict_profile(
+    index: usize,
+    cert: &CertView<'_>,
+    issuer: Option<&CertView<'_>>,
+    inputs: &Inputs<'_>,
+) -> Result<(), Error> {
+    let teletex = inputs.teletex_mapping;
+    if profile::first_violation(cert.issuer(), teletex).is_some()
+        || profile::first_violation(cert.subject(), teletex).is_some()
+    {
+        return Err(err(Step::Reading, index, Reason::UpperBoundExceeded));
+    }
+    if issuer.is_some_and(|issuer| profile::key_identifier_mismatch(cert, issuer)) {
+        return Err(err(Step::Extensions, index, Reason::KeyIdentifierMismatch));
+    }
+    Ok(())
 }
 
 fn signature_step(

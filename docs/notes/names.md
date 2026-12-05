@@ -101,3 +101,55 @@ causes the assertion to evaluate to Undefined", RFC 4518 §2 ¶3): not a match a
 - Evidence: `src/names/prep/tests.rs`, `tests/names.rs` rows, `docs/notes/oracles.md` (NFKC against Python's Unicode 3.2.0
   database and the official `NormalizationTest-3.2.0.txt`; tables against Python's `stringprep` and `CaseFolding-3.2.0.txt`),
   `docs/notes/mutations-prep.md`.
+
+## Legacy string types (2026-12-05, backlog B1)
+
+Read: RFC 4518 2.1 (transcode); RFC 5280 4.1.2.4 paragraphs 8 and 10, 7.1 paragraph 1; X.690 8.23.5.2 Table 3; ISO-IR 102 and
+103 (images). The decision record for `names::transcode`, `names::TeletexMapping`, `names::NameOptions` and
+`Inputs::teletex_mapping`.
+
+- **BMPString** is UCS-2: two octets per character, and a surrogate cell (U+D800 to U+DFFF) is not a character of the type.
+  It is refused, not paired as UTF-16 would pair it (Python's `utf-16-be` decodes the pair; `tests/data/transcode-oracle.tsv`
+  records the cases and the test requires a refusal). An odd octet count is refused. x509kit's reader refuses both first, so
+  the transcoder's refusals are reachable only by calling it directly or if that check is relaxed.
+- **UniversalString** is UCS-4: four octets per character, every value a Unicode scalar value (no surrogate, nothing above
+  U+10FFFF).
+- **TeletexString**: "a local matter" (4518 2.1 paragraph 4). The default `TeletexMapping::Refuse` keeps the old behaviour: two
+  differing encodings are `NameError::Unsupported`, never a mismatch. `TeletexMapping::Latin1` reads every octet as ISO 8859-1,
+  which is what OpenSSL 3.5.6 and the Python pkix reader do (`oracles.md`: OpenSSL chains a T61String root to a UTF8String
+  issuer of the same text). It is exact for the legacy certificates that put Latin-1 text in a TeletexString (RFC 5280 section 8)
+  and wrong for real T.61 (escape sequences, the non-spacing diacritical marks, the characters of the supplementary set that
+  Latin-1 places elsewhere); a caller who does not know its population keeps `Refuse`.
+- **T.61 itself is not built.** X.690 Table 3 gives a T61String the assumed G0 set of registration 102 and allows escape
+  sequences; registrations 102 and 103 (read as images, there is no text layer) list the repertoire (88 and 67 characters,
+  the non-spacing marks at 4/1 to 4/15, "used only in combination with either SPACE or certain basic Latin letters (see Rec.
+  T.61)"). The Recommendation, which places the sets in an octet, lists the letters each mark may combine with and handles the
+  escapes, is not in the corpus. A mapping written from the two registrations alone would guess at those rules, so none was.
+  Reading T.61 first-hand is the next step if the owner wants it.
+- **Wiring.** `Inputs::teletex_mapping` reaches the chaining match (6.1.3 (a) (4)), self-issuance (6.1 paragraph 15), and the
+  `directoryName` name constraints (both the test of a name against the state and the intersection of two permitted sets). The
+  CRL checker (`crl`) and the OCSP checker (`ocsp`) compare names with `dn_matches` under the default `Refuse`: a Teletex
+  issuer there is unsupported unless byte-identical, as before.
+- **Case folding differs from OpenSSL.** OpenSSL's canonical name form folds ASCII case only, so a root whose organization is the
+  T61String `CAF<E acute>` does not chain to an issuer `caf<e acute>` (error 20, `tests/data/chains/legacy/verify.txt`); the RFC 4518
+  preparation folds the whole text (RFC 3454 B.2), so certpath does.
+
+## Upper bounds and key identifiers (2026-12-05, backlog B7, B8)
+
+`src/profile.rs`. The bounds of RFC 5280 A.1 that attach to a name attribute: `ub-name` (name, surname, givenName, initials,
+generationQualifier), `ub-common-name` 64, `ub-locality-name` 128, `ub-state-name` 128, `ub-organization-name` 64,
+`ub-organizational-unit-name` 64, `ub-title` 64, `ub-serial-number` 64, `ub-pseudonym` 128, `ub-emailaddress-length` 255, and the
+country name `SIZE (2)`. Each is `SIZE (1..ub)`, so an empty value is out of bounds. Lengths are in characters (A.1 paragraph 164);
+a TeletexString is measured only under the Latin-1 mapping because a T.61 character can take one to four octets. The other
+`ub-*` values of the list (`ub-domain-name-length`, `ub-x121-address-length`, ...) bound the X.411 O/R address types, which no
+name attribute uses here; they are not measured. x509kit's profile lint has no such finding and its reader enforces none of the
+bounds (measured with `compliance::asn1_upper_bounds_are_enforced`), so a request to its owner: a `Finding` per bound, or a
+`ub` accessor, would let this module report through the lint. Policy: `Inputs::strict_profile` (default `false`) makes a
+violation fatal (`Reason::UpperBoundExceeded`); real certificates exceed the bounds. `profile::violations` reports them without
+refusing.
+
+Key identifiers: `critical::classify` recognises subjectKeyIdentifier, authorityKeyIdentifier and cRLDistributionPoints
+(decoded; malformed is `UndecodableExtension` whatever the criticality). The consistency check (AKI `keyIdentifier` equals the
+issuer's SKI, both present) is `profile::key_identifier_mismatch`, applied only under `strict_profile`; the issuer is the
+previous certificate of the path or the anchor certificate (an anchor given as a name and key has no SKI to compare with).
+authorityCertIssuer and authorityCertSerialNumber are not compared.

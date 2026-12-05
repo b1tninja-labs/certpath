@@ -367,7 +367,7 @@ fn the_checker_reports_what_it_should() {
 #[test]
 fn the_state_lookup_reads_the_attributes_of_the_named_function() {
     assert_eq!(
-        test_state("compliance::teletex_bmp_and_universal_strings_are_prepared_for_comparison"),
+        test_state("compliance::freshest_crl_pointers_select_the_delta_crl"),
         Some(true)
     );
     assert_eq!(

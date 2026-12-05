@@ -41,7 +41,7 @@ Nothing here quotes a specification. Status was confirmed with `rfc_info` before
 | RFC 5937, Using Trust Anchor Constraints during Certification Path Processing (2010-08, INFORMATIONAL, current) | How anchor constraints initialise the inputs | **Status:** informational, no errata (as of 2026-10-29). **Read 2026-12-04:** §2 (146-188: the booleans are set by the presence of the extension, ¶2 unrecognised critical extensions when enforcing), §3.1 to §3.5 (189-315: `enforceTrustAnchorConstraints`, the initialization steps), §4 (316-348: pre-processing of the inputs, the path length is not an input of RFC 5280). **Outline only:** §5 |
 | RFC 6960, OCSP (2013-06, PROPOSED STANDARD, current) | The ocsp-nocheck extension named by RFC 9608 section 4 | **Status:** updated by RFC 8954 and RFC 9654; 6 errata verified. Not read |
 
-| RFC 1035, Domain names - implementation and specification (1987-11, INTERNET STANDARD, current, STD 13) | DNS label and name length limits | **Status:** current; the verified errata concern §2.3.1 and §3.3.13 (editorial) and none touches §2.3.4 or §3.1 (`rfc_errata` read on §3.1). **Read 2026-12-04:** §2.3.4 (526-539: labels 63 octets or less, names 255 octets or less), §3.1 (542-570: a label is a length octet and that many octets, the total of label octets and length octets is 255 or less, a terminating zero octet). Used for the 63 and 253 octet limits of a domain name text in `name_constraints` (253 is 255 less the terminating zero octet and the length octet of the first label). **Not read:** the rest |
+| RFC 1035, Domain names - implementation and specification (1987-11, INTERNET STANDARD, current, STD 13) | DNS label and name length limits | **Status:** current; the verified errata concern §2.3.1 and §3.3.13 (editorial) and none touches §2.3.4 or §3.1 (`rfc_errata` read on §3.1). **Read 2026-12-04:** §2.3.4 (526-539: labels 63 octets or less, names 255 octets or less), §3.1 (542-570: a label is a length octet and that many octets, the total of label octets and length octets is 255 or less, a terminating zero octet). Used for the 63 and 253 octet limits of a domain name text in `name_constraints` (253 is 255 less the terminating zero octet and the length octet of the first label). **Not read:** the rest |
 ## Row identity and the spine test
 
 | Document | Used for | State |
@@ -131,3 +131,13 @@ RFC 2119 keyword, whole document), with the plain text of the sections listed af
 | RFC 5937 | normative view | informational, current |
 | RFC 9525 | normative view; plain text of §6.3 and §6.4 | current, obsoletes RFC 6125 |
 | RFC 6960 | normative view; plain text of §3.2 and §4.2.2.2 | current; updated by RFC 8954 and RFC 9654 |
+
+## Legacy string names, upper bounds, key identifiers (2026-12-05, backlog B1, B7, B8)
+
+| Source | Read | Used for |
+|---|---|---|
+| RFC 4518 §2.1 | whole section (`rfc_read`, 2006-06, current) | the transcode step: PrintableString direct, UniversalString, UTF8String and BMPString need none, TeletexString "a local matter" (paragraph 4), NOT RECOMMENDED (paragraph 5) |
+| RFC 5280 §4.1.2.4 (¶8, ¶10), §7.1, §A.1 ¶19 to ¶78, ¶158 to ¶166 | `rfc_read`, `rfc_grep` of the `ub-*` and `SIZE` lines | the DirectoryString choices, the `X520*` attribute types and their `SIZE (1..ub-*)` bounds, `ub-*` table (¶163), "upper bounds ... are measured in characters" (¶164), "specifications of Upper Bounds MUST be regarded as mandatory" (¶162) |
+| X.690 §8.23.5.2 (02/2021) | Table 3 | a TeletexString (T61String) assumes G0 registration 102, C0 106, C1 107 and allows explicit escape sequences: the type is not a single byte table |
+| ISO-IR 102, ISO-IR 103 (registrations of the Teletex primary and supplementary graphic sets) | `D:\reference\iso-ir\102.pdf`, `103.pdf`, read as images (no text layer) | the repertoire of T.61's two graphic sets: 88 and 67 characters, the non-spacing marks at 4/1 to 4/15 of the supplementary set. **ITU-T T.61 itself is not in the corpus** (`D:\reference\itu\corpus` holds T.6, T.62, T.611 and others, not T.61), so the placement in a byte, the diacritic and letter combinations and the escape handling are unread: no T.61 mapping is built |
+| X.680 / X.690 BMPString and UniversalString | X.690 §8.23.8 via berkit's validators; the surrogate rule is berkit's (`strings.rs`, X.680 §41.15) | one cell per BMP character, so no surrogate pairs; UCS-4 for UniversalString |

@@ -27,6 +27,7 @@ pub mod name_constraints;
 pub mod names;
 pub mod ocsp;
 pub mod policy;
+pub mod profile;
 pub mod reader;
 pub mod result;
 pub mod revocation;
@@ -37,6 +38,7 @@ pub mod validity;
 pub use anchor::TrustAnchor;
 pub use crl::{Assessment, Cause, CrlChecker, CrlInput, CrlSet};
 pub use inputs::{AnchorConstraints, Inputs, NameInputs, PathState, Purpose};
+pub use names::{NameOptions, TeletexMapping};
 pub use reader::{CertView, LookupError};
 pub use result::{Error, Output, Reason, Step, validate};
 pub use revocation::{

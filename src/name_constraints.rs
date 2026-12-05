@@ -30,7 +30,7 @@ use core::cell::Cell;
 use x509kit::extvals::{GeneralSubtree, GeneralSubtrees, NameConstraints};
 use x509kit::{Decoded, GeneralName, Name, Policy, oids};
 
-use crate::names::{self, NameError};
+use crate::names::{self, NameError, NameOptions};
 use crate::reader::{CertView, LookupError};
 use crate::result::Reason;
 
@@ -542,6 +542,8 @@ pub struct NameConstraintState<'a> {
     unsupported: u8,
     /// The work left in the budget (see [`DEFAULT_WORK_LIMIT`]); spent by matching and by folding constraints in.
     work: Cell<u64>,
+    /// The local choices of the `directoryName` comparison (what a `TeletexString` means).
+    names: NameOptions,
 }
 
 impl Default for NameConstraintState<'_> {
@@ -563,7 +565,13 @@ impl<'a> NameConstraintState<'a> {
             distance: 0,
             unsupported: 0,
             work: Cell::new(DEFAULT_WORK_LIMIT),
+            names: NameOptions::new(),
         }
+    }
+
+    /// Set the local choices of the `directoryName` comparison ([`NameOptions`]): what a `TeletexString` means.
+    pub fn set_name_options(&mut self, options: NameOptions) {
+        self.names = options;
     }
 
     /// Replace the work budget (what is left of it): [`Reason::NameConstraintLimit`] is returned by the first
@@ -757,6 +765,7 @@ impl<'a> NameConstraintState<'a> {
     /// 6.1.4 (g) (1): for every type the batch lists, the permitted set becomes the intersection.
     fn intersect_in(&mut self, batch: &Batch<'a>) -> Result<(), Reason> {
         let work = &self.work;
+        let options = self.names;
         narrow(&mut self.dns, &batch.dns, work, |a, b| Ok(dns_suffix(a, b)))?;
         // Host and domain forms: `a` is within `b` when `b` is a domain that `a` ends with, or both are the same host.
         narrow(&mut self.email, &batch.email, work, |a, b| {
@@ -767,7 +776,7 @@ impl<'a> NameConstraintState<'a> {
         })?;
         narrow(&mut self.ip, &batch.ip, work, |a, b| Ok(a.within(&b)))?;
         narrow(&mut self.dn, &batch.dn, work, |a, b| {
-            names::dn_within(a, b).map_err(name_reason)
+            names::dn_within_with(a, b, options).map_err(name_reason)
         })
     }
 
@@ -847,7 +856,7 @@ impl<'a> NameConstraintState<'a> {
                 let rdns = n.rdns().count() as u64;
                 self.spend(rdns.saturating_mul(tried as u64))?;
                 verdict(&self.dn, pass, &self.work, |s| {
-                    names::dn_within(n, s).map_err(name_reason)
+                    names::dn_within_with(n, s, self.names).map_err(name_reason)
                 })
             }
             Candidate::Dns(s) => {

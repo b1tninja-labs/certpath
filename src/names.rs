@@ -7,15 +7,22 @@
 //! comparison Undefined, which is [`NameError::Prohibited`]: it is neither a match nor a mismatch. Two values whose
 //! encodings are identical match before any preparation, as they did before the tables existed.
 //!
+//! `BMPString` and `UniversalString` values are transcoded (RFC 4518 2.1, [`transcode`]) and then prepared exactly
+//! like the others, so a `BMPString` "Example" matches a `UTF8String` "example". A `TeletexString` has no standard
+//! mapping (RFC 4518 2.1 paragraph 4); it is [`NameError::Unsupported`] unless the caller selects
+//! [`TeletexMapping::Latin1`] in [`NameOptions`] (backlog B1, `docs/notes/names.md`).
+//!
 //! `IA5String` values stay on the ASCII-only path ([`prepare_ascii`]: the steps reduce to a case fold, the control
 //! characters dropped and the space handling), and `domainComponent` is a case-insensitive ASCII comparison (RFC 5280
-//! 7.3). Anything else, a non-ASCII `IA5String`, `TeletexString`, `BMPString`, `UniversalString` or `NumericString`,
-//! still needs a transcoding this crate does not have: two such values match when their encodings are identical and
-//! are otherwise a [`NameError::Unsupported`], never a mismatch.
+//! 7.3). Anything else, a non-ASCII `IA5String`, a `TeletexString` under [`TeletexMapping::Refuse`] or a
+//! `NumericString`, still needs a mapping this crate does not apply: two such values match when their encodings are
+//! identical and are otherwise a [`NameError::Unsupported`], never a mismatch.
 
 pub mod prep;
+pub mod transcode;
 mod unidata;
 
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 use x509kit::{Attribute, AttributeValue, Name, Rdn, oids};
@@ -33,6 +40,38 @@ pub enum NameError {
     /// a surrogate, a display-changing or deprecated code point, U+FFFD) and the two encodings differ: the
     /// comparison is Undefined (RFC 4518 section 2), so it is neither a match nor a mismatch.
     Prohibited,
+}
+
+/// How a `TeletexString` (`T61String`) attribute value is turned into text for comparison (RFC 4518 2.1 paragraph 4:
+/// "there is no standard for mapping `TeletexString` values to Unicode, the mapping is left a local matter").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TeletexMapping {
+    /// Do not map: two `TeletexString` values compare only when their encodings are identical, and a comparison
+    /// against any other string type is [`NameError::Unsupported`]. The default: it fails closed.
+    #[default]
+    Refuse,
+    /// Read every octet as the ISO 8859-1 character of the same number ([`transcode::teletex_latin1_to_string`]),
+    /// the reading of OpenSSL and the Python pkix reader. Exact for the legacy certificates that put Latin-1 text in
+    /// a `TeletexString` (RFC 5280 section 8), wrong for T.61 text with escape sequences or diacritical marks.
+    Latin1,
+}
+
+/// The local choices of the name comparison.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NameOptions {
+    /// What a `TeletexString` means ([`TeletexMapping::Refuse`] by default).
+    pub teletex: TeletexMapping,
+}
+
+impl NameOptions {
+    /// The defaults: [`TeletexMapping::Refuse`].
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            teletex: TeletexMapping::Refuse,
+        }
+    }
 }
 
 /// RFC 4518 string preparation of an ASCII-only string, as stored value: `None` when the input is not ASCII.
@@ -73,11 +112,28 @@ pub fn prepare_ascii(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn text_of(value: AttributeValue<'_>) -> Option<&str> {
-    match value {
-        AttributeValue::Utf8(s) | AttributeValue::Printable(s) | AttributeValue::Ia5(s) => Some(s),
-        _ => None,
-    }
+/// The text of a string value this crate prepares: `Ok(None)` for a type that is not a string it knows
+/// (`NumericString`, anything else), [`NameError::Unsupported`] for a `TeletexString` under
+/// [`TeletexMapping::Refuse`], [`NameError::Malformed`] when a `BMPString` or `UniversalString` does not transcode.
+fn text_of(
+    value: AttributeValue<'_>,
+    options: NameOptions,
+) -> Result<Option<Cow<'_, str>>, NameError> {
+    let malformed = |_| NameError::Malformed;
+    Ok(Some(match value {
+        AttributeValue::Utf8(s) | AttributeValue::Printable(s) | AttributeValue::Ia5(s) => {
+            Cow::Borrowed(s)
+        }
+        AttributeValue::Bmp(b) => Cow::Owned(transcode::bmp_to_string(b).map_err(malformed)?),
+        AttributeValue::Universal(b) => {
+            Cow::Owned(transcode::universal_to_string(b).map_err(malformed)?)
+        }
+        AttributeValue::Teletex(b) => match options.teletex {
+            TeletexMapping::Latin1 => Cow::Owned(transcode::teletex_latin1_to_string(b)),
+            _ => return Err(NameError::Unsupported),
+        },
+        _ => return Ok(None),
+    }))
 }
 
 /// The prepared form of a text value: the six steps for `PrintableString` and `UTF8String`, the ASCII-only steps for
@@ -90,13 +146,19 @@ fn prepared(value: AttributeValue<'_>, text: &str) -> Result<String, NameError> 
     prep::prepare(text).map_err(|_| NameError::Prohibited)
 }
 
-fn values_match(oid_is_dc: bool, a: &Attribute<'_>, b: &Attribute<'_>) -> Result<bool, NameError> {
+fn values_match(
+    oid_is_dc: bool,
+    a: &Attribute<'_>,
+    b: &Attribute<'_>,
+    options: NameOptions,
+) -> Result<bool, NameError> {
     if a.value == b.value {
         return Ok(true);
     }
     let av = a.typed_value().map_err(|_| NameError::Malformed)?;
     let bv = b.typed_value().map_err(|_| NameError::Malformed)?;
-    if let (Some(x), Some(y)) = (text_of(av), text_of(bv)) {
+    if let (Some(left), Some(right)) = (text_of(av, options)?, text_of(bv, options)?) {
+        let (x, y) = (&*left, &*right);
         if oid_is_dc {
             // RFC 5280 7.3: a case-insensitive exact match of the ASCII label, not the DirectoryString rule.
             return if x.is_ascii() && y.is_ascii() {
@@ -105,9 +167,7 @@ fn values_match(oid_is_dc: bool, a: &Attribute<'_>, b: &Attribute<'_>) -> Result
                 Err(NameError::Unsupported)
             };
         }
-        let p = prepared(av, x)?;
-        let q = prepared(bv, y)?;
-        return Ok(p == q);
+        return Ok(prepared(av, x)? == prepared(bv, y)?);
     }
     // At least one side is not a string this crate prepares. Two values of an unknown type compare as their
     // encodings (a generic exact match); a string type with optional support is unsupported.
@@ -119,23 +179,27 @@ fn values_match(oid_is_dc: bool, a: &Attribute<'_>, b: &Attribute<'_>) -> Result
     }
 }
 
-fn attributes_match(a: &Attribute<'_>, b: &Attribute<'_>) -> Result<bool, NameError> {
+fn attributes_match(
+    a: &Attribute<'_>,
+    b: &Attribute<'_>,
+    options: NameOptions,
+) -> Result<bool, NameError> {
     if a.oid != b.oid {
         return Ok(false);
     }
-    values_match(oids::is(&a.oid, oids::DOMAIN_COMPONENT), a, b)
+    values_match(oids::is(&a.oid, oids::DOMAIN_COMPONENT), a, b, options)
 }
 
 /// RFC 5280 7.1: two RDNs match when they have the same number of attributes and each attribute of the first has
 /// a matching attribute in the second.
-fn rdns_match(a: &Rdn<'_>, b: &Rdn<'_>) -> Result<bool, NameError> {
+fn rdns_match(a: &Rdn<'_>, b: &Rdn<'_>, options: NameOptions) -> Result<bool, NameError> {
     if a.attributes().count() != b.attributes().count() {
         return Ok(false);
     }
     for x in a.attributes() {
         let mut found = false;
         for y in b.attributes() {
-            if attributes_match(&x, &y)? {
+            if attributes_match(&x, &y, options)? {
                 found = true;
                 break;
             }
@@ -152,10 +216,18 @@ fn rdns_match(a: &Rdn<'_>, b: &Rdn<'_>) -> Result<bool, NameError> {
 /// # Errors
 /// [`NameError`] when a comparison needed is outside the supported subset (see the module documentation).
 pub fn dn_matches(a: Name<'_>, b: Name<'_>) -> Result<bool, NameError> {
+    dn_matches_with(a, b, NameOptions::new())
+}
+
+/// [`dn_matches`] under the local choices `options` (what a `TeletexString` means).
+///
+/// # Errors
+/// [`NameError`] as for [`dn_matches`].
+pub fn dn_matches_with(a: Name<'_>, b: Name<'_>, options: NameOptions) -> Result<bool, NameError> {
     if a.rdns().count() != b.rdns().count() {
         return Ok(false);
     }
-    prefix_matches(a, b)
+    prefix_matches(a, b, options)
 }
 
 /// RFC 5280 7.1 last sentence: `dn` is within the subtree `subtree` when it has at least as many RDNs and the two
@@ -164,20 +236,36 @@ pub fn dn_matches(a: Name<'_>, b: Name<'_>) -> Result<bool, NameError> {
 /// # Errors
 /// [`NameError`] as for [`dn_matches`].
 pub fn dn_within(dn: Name<'_>, subtree: Name<'_>) -> Result<bool, NameError> {
+    dn_within_with(dn, subtree, NameOptions::new())
+}
+
+/// [`dn_within`] under the local choices `options`.
+///
+/// # Errors
+/// [`NameError`] as for [`dn_matches`].
+pub fn dn_within_with(
+    dn: Name<'_>,
+    subtree: Name<'_>,
+    options: NameOptions,
+) -> Result<bool, NameError> {
     if dn.rdns().count() < subtree.rdns().count() {
         return Ok(false);
     }
-    prefix_matches(dn, subtree)
+    prefix_matches(dn, subtree, options)
 }
 
 /// Every RDN of `short` matches the RDN of `long` at the same position.
-fn prefix_matches(long: Name<'_>, short: Name<'_>) -> Result<bool, NameError> {
+fn prefix_matches(
+    long: Name<'_>,
+    short: Name<'_>,
+    options: NameOptions,
+) -> Result<bool, NameError> {
     let mut l = long.rdns();
     for s in short.rdns() {
         let Some(x) = l.next() else {
             return Ok(false);
         };
-        if !rdns_match(&x, &s)? {
+        if !rdns_match(&x, &s, options)? {
             return Ok(false);
         }
     }
@@ -190,4 +278,16 @@ fn prefix_matches(long: Name<'_>, short: Name<'_>) -> Result<bool, NameError> {
 /// [`NameError`] as for [`dn_matches`].
 pub fn self_issued(subject: Name<'_>, issuer: Name<'_>) -> Result<bool, NameError> {
     dn_matches(subject, issuer)
+}
+
+/// [`self_issued`] under the local choices `options`.
+///
+/// # Errors
+/// [`NameError`] as for [`dn_matches`].
+pub fn self_issued_with(
+    subject: Name<'_>,
+    issuer: Name<'_>,
+    options: NameOptions,
+) -> Result<bool, NameError> {
+    dn_matches_with(subject, issuer, options)
 }

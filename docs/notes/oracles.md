@@ -195,3 +195,27 @@ reading of each request, including the issuer name and key hashes certpath's tes
 | `r-del-good-nonext` | verify OK, no Next Update | `Freshness(NoWindow)`, or accepted with a caller `max_age` |
 
 Not run against a second implementation: there is no third-party peer (`AGENTS.md` invariant 10).
+
+## Legacy string names (Git's OpenSSL 3.5.6, Python 3.14, 2026-12-05)
+
+`tests/data/chains/legacy/gen_legacy.sh`, run once in an empty scratch directory outside the repository (about 02:30 UTC on
+2026-12-05), built with `C:/Program Files/Git/usr/bin/openssl.exe`: `lg-t61-root` and `lg-bmp-root`, self-signed CAs whose
+organizationName is the T61String or BMPString with the Latin-1 text of "Caf" E-acute " " U-diaeresis "n" i-diaeresis "code"
+(`req -utf8` with `string_mask = MASK:0x6` and `MASK:0x802`: the table mask of the attribute is intersected with this one and
+OpenSSL picks the first allowed type that holds the text), `lg-t61-leaf` and `lg-bmp-leaf`, leaves signed by them whose issuer
+(`x509 -set_issuer`, whose argument is read as ISO 8859-1) names the same text as a UTF8String, and `lg-t61c-root`, the T61 root
+in upper case. `oracle.txt` is OpenSSL's reading of the names with the types, `verify.txt` its verdicts.
+
+| Case | OpenSSL | certpath |
+|---|---|---|
+| T61String root, UTF8String issuer of the same text (`t61-leaf`) | `verify`: OK (reads the T61String as ISO 8859-1) | refused by default (`Unsupported`); chains under `TeletexMapping::Latin1` |
+| BMPString root, UTF8String issuer (`bmp-leaf`) | OK | chains, whatever the option |
+| T61String root in upper case, UTF8String lower-case issuer | **error 20**, unable to get local issuer (ASCII-only folding) | **differs**: chains under `Latin1` (RFC 4518 folds the whole text, RFC 3454 B.2) |
+| UniversalString | OpenSSL never emits one for a DirectoryString (the table masks exclude it); `asn1parse -genstr 'UNIVERSALSTRING:...'` confirms the layout, four octets per character, big-endian | covered by hand-built DER in the tests |
+
+The two transcoders were compared once with Python's strict `utf-16-be` and `utf-32-be` codecs (`tools/transcode_oracle.py`,
+`python -I`, standard library only; output `tests/data/transcode-oracle.tsv`, 4053 strings: boundary values, 2000 seeded random
+strings of each type with surrogates, out-of-range values and odd lengths): the same text wherever Python decodes and the value holds
+no surrogate cell, a refusal wherever Python refuses, and a refusal for every BMPString surrogate cell, including the valid UTF-16
+pairs Python decodes, by the UCS-2 rule (`names::bmp_and_universal_transcoding_agrees_with_python_codecs`). The repository stays Rust only; the
+tool is not run by any test.

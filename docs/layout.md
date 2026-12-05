@@ -39,9 +39,10 @@ flipping its rows in the same change.
 | `policy` | the RFC 9618 valid_policy_graph and the policy steps | M7 |
 | `critical`, `result` | critical extensions, typed errors, outputs, the entry point | M8 |
 | `hostname` | RFC 9525 section 6 | M9 |
+| `profile` | opt-in strict profile: the `ub-*` upper bounds of the name attributes, AKI against the issuer SKI (`Inputs::strict_profile`; `names/transcode.rs` is the UCS-2, UCS-4 and Latin-1 Teletex transcoding of RFC 4518 2.1) | M11 |
 | `conformance`, `robustness`, `build` | corpora, sweeps, bounds, dependency checks (tests only) | M10, M1 |
 
-The test files `roadmap_rows`, `nostd`, `docs_sync` and `compliance_sync` are live spine tests (`compliance_sync` checks `docs/compliance/*.tsv`, the conformance matrix, against the suite); `compliance` holds the tests the matrix added and the stubs of its open rows (`ROADMAP.md` M11); `smoke` is the scaffold's.
+The test files `roadmap_rows`, `nostd`, `docs_sync` and `compliance_sync` are live spine tests (`compliance_sync` checks `docs/compliance/*.tsv`, the conformance matrix, against the suite); `profile` holds the tests of the strict profile; `compliance` holds the tests the matrix added and the stubs of its open rows (`ROADMAP.md` M11); `smoke` is the scaffold's.
 
 ## Notes
 
@@ -75,3 +76,4 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |
 | `compliance.md` | the 2026-12-05 conformance matrix: how it was read, what it measured and what it found |
 | `mutations-compliance.md` | the mutants run against the matrix tests and the sync checker, and what each did |
+| `mutations-legacy-strings.md` | the mutants run against the Teletex, BMP and Universal string names, the `ub-*` bounds and the key identifier checks |

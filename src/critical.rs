@@ -4,7 +4,8 @@
 //! recognised extension whose value does not decode fails the path whatever its criticality; an extension x509kit
 //! could not parse fails the path because its criticality is unknown. The extensions whose processing is **not
 //! built** fail the path whether critical or not: accepting them unprocessed would make the checks they carry
-//! silently absent. None is outstanding: name constraints are processed by [`crate::name_constraints`] and the policy
+//! silently absent. None is outstanding: the key identifiers and cRLDistributionPoints are decoded and have no effect
+//! on the path (the CRL checker reads the latter); name constraints are processed by [`crate::name_constraints`] and the policy
 //! extensions (certificate policies, policy mappings, policy constraints, inhibit anyPolicy) by [`crate::policy`]; both
 //! are decoded here as well.
 
@@ -46,6 +47,15 @@ pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, _position: Position) -> Cla
         || is(oids::INHIBIT_ANY_POLICY)
     {
         // The policy extensions are processed by `policy` (RFC 9618), whose steps read them; they must decode here too.
+        Class::Processed
+    } else if is(oids::SUBJECT_KEY_IDENTIFIER)
+        || is(oids::AUTHORITY_KEY_IDENTIFIER)
+        || is(oids::CRL_DISTRIBUTION_POINTS)
+    {
+        // RFC 5280 4.2 paragraph 5: applications should recognise the key identifiers. They are decoded and have no
+        // effect on the path, except under `Inputs::strict_profile` (`profile::key_identifier_mismatch`). A critical
+        // one is judged by its decoding, not refused as unrecognised. cRLDistributionPoints is read by the CRL
+        // checker (`crl`) when the caller uses it; here it only has to decode.
         Class::Processed
     } else if is(oids::NAME_CONSTRAINTS) {
         // Processed by `name_constraints` in an intermediate (6.1.4 (g)); a target's constrain nothing (step (g)

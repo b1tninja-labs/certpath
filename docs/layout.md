@@ -90,6 +90,7 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `fetch.md` | CRL pointers and selection (`src/crl_select.rs`) and `extras/certpath-fetch`: the HTTP client, address policy, CRL and OCSP fetching, `fetch_and_check`, the choices and what was read |
 | `mutations-fetch.md` | the mutants run against the selection, the HTTP client, the address policy, the CRL and OCSP fetching and `fetch_and_check`, and what each did |
 | `mutations-legacy-strings.md` | the mutants run against the Teletex, BMP and Universal string names, the `ub-*` bounds and the key identifier checks |
+| `packaging.md` | what `cargo package` ships and why, the path dependencies that must become version dependencies, the publish order across the repositories; `docs/publishing.md` is the crates.io setup |
 | `profile.md` | the strict profile: why it is off by default (RFC 5280 6.1 paragraph 3), the three layers, the mapping of the 51 findings of x509kit's lint to fatal and warning, the waivers, the real certificates that trip each finding |
 | `trust-anchor-info.md` | RFC 5914 read for `TrustAnchorInfo`, `TrustAnchorChoice` and `TrustAnchorList`: the syntax with its implicit tags, what is checked, how the controls map into the initial inputs, what is not built (CMS), the evidence |
 | `second-reader.md` | RFC 5280 6.1.1 to 6.1.5 read again against the code, one row per step with a finding and live tests; checked by `conformance::second_reader_review_of_section_6_1` |

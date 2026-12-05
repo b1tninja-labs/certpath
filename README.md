@@ -13,6 +13,72 @@ that fails when the behaviour regresses) and which are still stubs. The one depe
 relative path (`../x509kit`); the `tlskit` signature adapter is the separate package `extras/certpath-tlskit`.
 `publish = false`.
 
+## Usage
+
+The caller brings the certificates (DER), the trust anchor, the validation time, the revocation answers and the
+signature verifier; a path is ordered from the certificate the anchor issued to the target. This example is compiled as a
+doc test. Its `NoCrypto` verifier accepts every signature so that it needs no dependency: use a real one (the repository's
+`extras/certpath-tlskit`) and never this.
+
+```rust
+use certpath::hostname::{self, Options, Reference};
+use certpath::{
+    AssumeNotRevoked, CertView, CrlChecker, CrlInput, CrlSet, Inputs, SignatureRequest,
+    SignatureVerifier, TrustAnchor, Verdict, validate,
+};
+
+// Stands in for cryptography so that this example needs no dependency: it accepts EVERY signature. A real caller
+// passes a verifier that checks them (`certpath-tlskit` in the repository has one over tlskit).
+struct NoCrypto;
+impl SignatureVerifier for NoCrypto {
+    fn verify(&self, _: &SignatureRequest<'_>) -> Verdict {
+        Verdict::Accepted
+    }
+}
+
+// The repository's own fixtures; use your DER here.
+let root = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/root.der"));
+let int = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/int-ca.der"));
+let leaf = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/leaf.der"));
+
+// 2027-01-01T00:00:00Z. Defaults: strict reading, any policy, no purpose check.
+let inputs = Inputs::new(1_798_761_600);
+
+// A trust anchor from a certificate: only its subject name and key are used.
+let anchor_cert = CertView::read(root, &inputs.read_policy)?;
+let anchor = TrustAnchor::from_certificate(&anchor_cert);
+
+// Section 6.1. `Err` carries the step, the path position and a fixed reason; nothing of the input.
+let path: [&[u8]; 2] = [int, leaf];
+let out = validate(&path, &anchor, &inputs, &NoCrypto, &AssumeNotRevoked)?;
+assert_eq!(out.path_len, 2);
+// The policy sets: with the default inputs and no policy extensions the user-constrained set is empty.
+assert!(out.policy.user_constrained.is_empty());
+
+// RFC 9525 hostname verification of the target is separate from the path: the caller chooses the wildcard option.
+let target = CertView::read(leaf, &inputs.read_policy)?;
+let names = [Reference::Dns("leaf.example.com")];
+hostname::verify(&target, &names, Options { wildcards: false })?;
+assert!(hostname::verify(&target, &[Reference::Dns("other.example.com")], Options { wildcards: false }).is_err());
+
+// Revocation is an input. `CrlChecker` applies RFC 5280 6.3 to CRLs the caller holds (OCSP answers go in through
+// `with_ocsp`); a certificate with no applicable CRL fails unless the caller picks `MissingInfo::SoftFail`.
+let root2 = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/root.der"));
+let int2 = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/int.der"));
+let leaf2 = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/leaf-good.der"));
+let int_crl = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/int.crl.der"));
+let root_crl = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/root.crl.der"));
+let anchor_cert2 = CertView::read(root2, &inputs.read_policy)?;
+let anchor2 = TrustAnchor::from_certificate(&anchor_cert2);
+let path2: [&[u8]; 2] = [int2, leaf2];
+let crls = [CrlInput::by_ca(int_crl), CrlInput::by_ca(root_crl)];
+let checker = CrlChecker::new(&path2, anchor2, &inputs, &NoCrypto, CrlSet::new(&crls));
+validate(&path2, &anchor2, &inputs, &NoCrypto, &checker)?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Command line: `extras/certpath-cli` builds a `certpath` binary over this crate (`docs/cli.md`).
+
 ## What it will be, and will not be
 
 Will: RFC 5280 section 6.1 over a caller-supplied path, trust anchors and time as inputs, signatures through a
@@ -29,12 +95,14 @@ parse CRLs or OCSP responses, read a clock, or do cryptography. `PLAN.md` has th
 
 ## Develop
 
-    cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
-    RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
-    cargo build
-    cargo +1.85 build
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+cargo build
+cargo +1.85 build
+```
 
 The siblings `x509kit` and `berkit` are checked out beside this repository, as `.github/workflows/ci.yml` does. The
 adapter and its real-signature tests: `cd extras/certpath-tlskit && cargo test` (needs `../tlskit` beside this

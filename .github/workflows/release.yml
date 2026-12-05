@@ -1,0 +1,73 @@
+name: release
+# Publishes the certpath core crate to crates.io with Trusted Publishing (OIDC): no API token is stored in this
+# repository. It runs only when a version tag is pushed, and only after the same checks as `ci` pass.
+# See docs/publishing.md for the one-time setup on crates.io and GitHub. Until `publish = false` is removed from
+# Cargo.toml AND the path dependencies on berkit and x509kit are version dependencies, `cargo publish` refuses, which
+# is the intended safety. The detached packages under extras/ (certpath-tlskit, certpath-fetch, certpath-cli) are
+# not published from here: they depend on tlskit, which is not on crates.io.
+# certpath depends on its siblings by path, so every job lays the repositories out side by side, as ci.yml does.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: certpath
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: b1tninja-labs/x509kit
+          path: x509kit
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: b1tninja-labs/berkit
+          path: berkit
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: rustfmt, clippy
+      - name: The tag names the crate version
+        working-directory: certpath
+        run: |
+          version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          test "refs/tags/v${version}" = "${GITHUB_REF}"
+      - run: cargo fmt --check
+        working-directory: certpath
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: certpath
+      - run: cargo test
+        working-directory: certpath
+      - run: cargo doc --no-deps
+        working-directory: certpath
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo package --list
+        working-directory: certpath
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: certpath
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: b1tninja-labs/x509kit
+          path: x509kit
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: b1tninja-labs/berkit
+          path: berkit
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - run: cargo publish
+        working-directory: certpath
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

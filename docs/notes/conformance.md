@@ -24,8 +24,9 @@ None of these is in the repository. Facts below were checked on 2026-12-04 unles
   empirically: the harness expects acceptance and fails if that changes). Result: 47 cases pass with an accept-all
   verifier in the core crate (4.1.2 to 4.1.6, which depend on signatures, and the five unverified 4.5 cases are not run), 49 with real signatures in
   `extras/certpath-tlskit` (RSA 1024, SHA-1, through the adapter's legacy switch). Sections 4.4 and 4.14 and 4.15
-  (CRLs), 4.8 to 4.12 (policy) and 4.13 (name constraints) are not run: revocation data is not parsed here and policy and
-  name constraint processing are not built. The row `conformance::pkits_non_revocation_cases` is `[ok]` for that
+  (CRLs) and 4.8 to 4.12 (policy) are not run: revocation data is not parsed here and policy processing is not built. Section 4.13 (name
+  constraints, 38 cases, `tests/data/pkits_nc_cases.tsv`) runs in `nameconstraints::pkits_4_13_name_constraints` (a separate list so the
+  47-case count above stays put) and all 38 agree with PKITS under an accept-all verifier (2026-12-04, corpus from `pkix`'s cache). The row `conformance::pkits_non_revocation_cases` is `[ok]` for that
   subset; without the corpus the test prints that it skipped and passes, which is why `CERTPATH_PKITS_REQUIRED=1` exists.
 - PKITS predates RFC 9549 and RFC 9618. An expected result that depends on a name or policy rule changed since must be
   checked against the amended text.

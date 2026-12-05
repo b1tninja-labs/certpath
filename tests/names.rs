@@ -160,30 +160,220 @@ fn stringprep_tables_have_a_recorded_origin() {
     unimplemented!("ROADMAP row, see `ROADMAP.md`");
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: dns name compares case insensitively by label"]
 fn dns_name_compares_case_insensitively_by_label() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::name_constraints::{MatchError, dns_names_equal, dns_within};
+    // RFC 9549 2.3: equality is a case-insensitive exact match on the entire name.
+    assert!(dns_names_equal("Www.Example.COM", "www.example.com"));
+    assert!(!dns_names_equal("www.example.com", "example.com"));
+    assert!(!dns_names_equal("www.example.com", "www.example.com."));
+    // Subtrees: label by label, any number of labels added on the left (RFC 5280 4.2.1.10 paragraph 8).
+    assert_eq!(
+        dns_within("www.host.example.com", "host.example.com"),
+        Ok(true)
+    );
+    assert_eq!(dns_within("host.example.com", "HOST.example.com"), Ok(true));
+    assert_eq!(
+        dns_within("host1.example.com", "host.example.com"),
+        Ok(false)
+    );
+    assert_eq!(
+        dns_within("ahost.example.com", "host.example.com"),
+        Ok(false)
+    );
+    assert_eq!(dns_within("example.com", "host.example.com"), Ok(false));
+    // The empty constraint is the root: every name is within it.
+    assert_eq!(dns_within("a.b", ""), Ok(true));
+    // A label is whole or not at all: a prefix of a label is not a label.
+    assert_eq!(dns_within("xample.com", "example.com"), Ok(false));
+    // Octets outside the supported alphabet, empty labels and an empty name are malformed, a leading period in the
+    // constraint is unsupported; no U-label is converted (the A-label form is the stored form).
+    assert_eq!(dns_within("", "example.com"), Err(MatchError::Malformed));
+    assert_eq!(dns_within("a..com", "com"), Err(MatchError::Malformed));
+    assert_eq!(dns_within("a.com.", "com"), Err(MatchError::Malformed));
+    assert_eq!(
+        dns_within("b\u{fc}cher.example", "example"),
+        Err(MatchError::Malformed)
+    );
+    assert_eq!(
+        dns_within("a.example.com", ".example.com"),
+        Err(MatchError::Unsupported)
+    );
+    assert_eq!(
+        dns_within("a.example.com", "exa mple.com"),
+        Err(MatchError::Malformed)
+    );
+    // The A-label form compares as ASCII text.
+    assert_eq!(
+        dns_within("www.xn--bcher-kva.example", "xn--bcher-kva.example"),
+        Ok(true)
+    );
+    assert_eq!(
+        dns_within("www.xn--bcher-kva.example", "XN--BCHER-KVA.example"),
+        Ok(true)
+    );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: rfc822 name compares local exactly and host by ascii case"]
 fn rfc822_name_compares_local_exactly_and_host_by_ascii_case() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::name_constraints::{MatchError, rfc822_host, rfc822_names_equal, rfc822_within};
+    // RFC 9549 2.5 (replacing RFC 5280 7.5): the local part is an exact match, the host a case-insensitive ASCII match.
+    assert_eq!(
+        rfc822_names_equal("user@example.com", "user@EXAMPLE.Com"),
+        Ok(true)
+    );
+    assert_eq!(
+        rfc822_names_equal("User@example.com", "user@example.com"),
+        Ok(false)
+    );
+    assert_eq!(
+        rfc822_names_equal("user@example.com", "user@example.org"),
+        Ok(false)
+    );
+    assert_eq!(
+        rfc822_names_equal("a@b@example.com", "a@b@example.com"),
+        Ok(true)
+    );
+    assert_eq!(
+        rfc822_names_equal("a@b@example.com", "b@example.com"),
+        Ok(false)
+    );
+    assert_eq!(
+        rfc822_names_equal("user", "user@example.com"),
+        Err(MatchError::Malformed)
+    );
+    // The host is what follows the last at sign.
+    assert_eq!(rfc822_host("a@b@example.com"), Ok("example.com"));
+    assert_eq!(rfc822_host("user@[192.0.2.1]"), Ok("[192.0.2.1]"));
+    assert_eq!(rfc822_host("@example.com"), Err(MatchError::Malformed));
+    assert_eq!(rfc822_host("user@"), Err(MatchError::Malformed));
+    assert_eq!(rfc822_host("user@a..b"), Err(MatchError::Malformed));
+    // Constraint forms: the host, the domain (leading period), and no particular mailbox (RFC 9549 2.2).
+    assert_eq!(rfc822_within("u@example.com", "example.com"), Ok(true));
+    assert_eq!(rfc822_within("u@a.example.com", "example.com"), Ok(false));
+    assert_eq!(rfc822_within("u@a.example.com", ".example.com"), Ok(true));
+    assert_eq!(rfc822_within("u@example.com", ".example.com"), Ok(false));
+    assert_eq!(
+        rfc822_within("u@example.com", "u@example.com"),
+        Err(MatchError::Unsupported)
+    );
+    assert_eq!(
+        rfc822_within("u@example.com", ""),
+        Err(MatchError::Unsupported)
+    );
+    assert_eq!(
+        rfc822_within("u@example.com", "."),
+        Err(MatchError::Malformed)
+    );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: uri host is extracted for constraints"]
 fn uri_host_is_extracted_for_constraints() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::name_constraints::{MatchError, uri_host, uri_within};
+    let bad = Err(MatchError::NotConstrainable);
+    // RFC 3986 3.2: the host follows an optional userinfo and precedes an optional port, within the authority.
+    assert_eq!(uri_host("http://example.com/path"), Ok("example.com"));
+    assert_eq!(uri_host("http://example.com"), Ok("example.com"));
+    assert_eq!(
+        uri_host("foo://example.com:8042/over/there?name=ferret#nose"),
+        Ok("example.com")
+    );
+    assert_eq!(
+        uri_host("https://user:pw@Host.Example.COM:443?q"),
+        Ok("Host.Example.COM")
+    );
+    assert_eq!(uri_host("a+b-c.d://h.example#f"), Ok("h.example"));
+    assert_eq!(uri_host("http://h.example:/x"), Ok("h.example"));
+    // No authority, an IP address, a name that is not a fully qualified domain name: not constrainable.
+    assert_eq!(uri_host("mailto:u@example.com"), bad);
+    assert_eq!(uri_host("urn:a:b"), bad);
+    assert_eq!(uri_host("file:///etc/passwd"), bad);
+    assert_eq!(uri_host("//example.com/x"), bad);
+    assert_eq!(uri_host("example.com"), bad);
+    assert_eq!(uri_host("http://192.0.2.1/"), bad);
+    assert_eq!(uri_host("http://[::1]:80/"), bad);
+    assert_eq!(uri_host("http://[v1.x]/"), bad);
+    assert_eq!(uri_host("http://example.com./"), bad);
+    assert_eq!(uri_host("http://exa%6dple.com/"), bad);
+    assert_eq!(uri_host("http://u@v@example.com/"), bad);
+    assert_eq!(uri_host("http://example.com:port/"), bad);
+    assert_eq!(uri_host("http://a b.example/"), bad);
+    assert_eq!(uri_host("ht tp://example.com/"), bad);
+    // The constraint is applied to the host only.
+    assert_eq!(
+        uri_within("http://www.example.com/x", ".example.com"),
+        Ok(true)
+    );
+    assert_eq!(
+        uri_within("http://example.com/x", ".example.com"),
+        Ok(false)
+    );
+    assert_eq!(
+        uri_within("http://example.com/www.example.com", "www.example.com"),
+        Ok(false)
+    );
+    assert_eq!(
+        uri_within("http://192.0.2.1/", "example.com"),
+        Err(MatchError::NotConstrainable)
+    );
+    assert_eq!(
+        uri_within("http://example.com/", ""),
+        Err(MatchError::Unsupported)
+    );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: ip address equality and cidr containment"]
 fn ip_address_equality_and_cidr_containment() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::name_constraints::{MatchError, ip_addresses_equal, ip_within};
+    // Equality: octet for octet, four or sixteen of them.
+    assert!(ip_addresses_equal(&[192, 0, 2, 1], &[192, 0, 2, 1]));
+    assert!(!ip_addresses_equal(&[192, 0, 2, 1], &[192, 0, 2, 2]));
+    assert!(!ip_addresses_equal(&[192, 0, 2, 1], &[0; 16]));
+    assert!(ip_addresses_equal(&[7; 16], &[7; 16]));
+    assert!(!ip_addresses_equal(&[1, 2, 3], &[1, 2, 3]));
+    // RFC 5280 4.2.1.10 paragraph 12: C0 00 02 00 FF FF FF 00 is 192.0.2.0/24.
+    let c24 = [0xC0, 0x00, 0x02, 0x00, 0xFF, 0xFF, 0xFF, 0x00];
+    assert_eq!(ip_within(&[192, 0, 2, 77], &c24), Ok(true));
+    assert_eq!(ip_within(&[192, 0, 3, 77], &c24), Ok(false));
+    // Partial octets: /25 and /31.
+    let c25 = [10, 0, 0, 128, 255, 255, 255, 128];
+    assert_eq!(ip_within(&[10, 0, 0, 200], &c25), Ok(true));
+    assert_eq!(ip_within(&[10, 0, 0, 100], &c25), Ok(false));
+    // A base with bits outside the mask is judged by the mask.
+    let loose = [10, 0, 0, 5, 255, 255, 255, 0];
+    assert_eq!(ip_within(&[10, 0, 0, 200], &loose), Ok(true));
+    // Families never mix: an IPv4 address is not within an IPv6 constraint and the reverse.
+    let mut c6 = vec![0x20, 0x01, 0x0d, 0xb8];
+    c6.extend([0u8; 12]);
+    c6.extend([0xff; 4]);
+    c6.extend([0u8; 12]);
+    let mut a6 = [0u8; 16];
+    a6[..4].copy_from_slice(&[0x20, 0x01, 0x0d, 0xb8]);
+    a6[15] = 9;
+    assert_eq!(ip_within(&a6, &c6), Ok(true));
+    a6[3] = 0xb9;
+    assert_eq!(ip_within(&a6, &c6), Ok(false));
+    assert_eq!(ip_within(&[32, 1, 13, 184], &c6), Ok(false));
+    assert_eq!(ip_within(&a6, &c24), Ok(false));
+    // Lengths and masks: an address of 5 octets, a constraint of 7 or 16, a mask with a hole are errors.
+    assert_eq!(
+        ip_within(&[1, 2, 3, 4, 5], &c24),
+        Err(MatchError::Malformed)
+    );
+    assert_eq!(
+        ip_within(&[1, 2, 3, 4], &c24[..7]),
+        Err(MatchError::Malformed)
+    );
+    assert_eq!(
+        ip_within(&[1, 2, 3, 4], &[0; 16]),
+        Err(MatchError::Malformed)
+    );
+    assert_eq!(
+        ip_within(&[10, 0, 0, 1], &[10, 0, 0, 0, 255, 0, 255, 0]),
+        Err(MatchError::Malformed)
+    );
+    assert_eq!(
+        ip_within(&[10, 0, 0, 1], &[10, 0, 0, 0, 0, 255, 255, 255]),
+        Err(MatchError::Malformed)
+    );
 }

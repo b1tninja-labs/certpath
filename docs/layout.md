@@ -62,3 +62,4 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |
 | `revocation.md` | CRL checking over caller-supplied CRLs, delta CRLs, the OCSP input records, the choices and gaps |
 | `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |
+| `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

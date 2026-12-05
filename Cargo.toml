@@ -20,8 +20,8 @@ publish = false # remove once the name is confirmed free: python names.py --crat
 # repository (the portfolio convention, PORTFOLIO.md 2026-12-04; docs/notes/dependencies.md). certpath does not depend
 # on tlskit: the signature adapter lives in extras/certpath-tlskit, outside this package's dependency graph.
 [dependencies]
-berkit = { path = "../berkit/crates/berkit" }
-x509kit = { path = "../x509kit" }
+berkit = { version = "0.1.0", path = "../berkit/crates/berkit" }
+x509kit = { version = "0.1.0", path = "../x509kit" }
 
 [lints.rust]
 unsafe_code = "forbid"

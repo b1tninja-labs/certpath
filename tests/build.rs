@@ -12,7 +12,7 @@ fn read(rel: &str) -> String {
 fn path_dependencies_resolve_from_a_fresh_checkout() {
     // The manifest names the siblings by relative paths, and nothing else, and does not name tlskit.
     let manifest = read("Cargo.toml");
-    assert!(manifest.contains("x509kit = { path = \"../x509kit\" }"));
+    assert!(manifest.contains("x509kit = { version = \"0.1.0\", path = \"../x509kit\" }"));
     let code: Vec<&str> = manifest
         .lines()
         .filter(|l| !l.trim_start().starts_with('#'))
@@ -23,7 +23,8 @@ fn path_dependencies_resolve_from_a_fresh_checkout() {
     );
     assert!(
         code.iter()
-            .any(|l| l.trim() == "berkit = { path = \"../berkit/crates/berkit\" }"),
+            .any(|l| l.trim()
+                == "berkit = { version = \"0.1.0\", path = \"../berkit/crates/berkit\" }"),
         "berkit is named by its relative path (src/ocsp.rs reads DER directly)"
     );
     // The sibling the path names is a checkout beside this repository (this test runs only if it resolved).

@@ -72,3 +72,12 @@ still uses floating tags (`tests/build.rs` and `tests/nostd.rs` read it); `relea
 
 Every sibling crate needs its own copy of the workflow with `release.yml` as the workflow filename, and its own trusted
 publisher entry. Order of publication across the repositories: `docs/notes/packaging.md`.
+
+## Exact commands (prepared 2026-12-05, not run)
+
+State: `berkit = { version = "0.1.0", path = ... }` and `x509kit = { version = "0.1.0", path = "../x509kit" }`; `publish = false`
+is still set and is removed in a separate commit only when certpath's turn comes.
+
+`cargo package` fails today only because `berkit` (and then `x509kit`) are not on crates.io. After `berkit` and `x509kit` 0.1.0 are
+indexed: remove `publish = false`, commit, push, then from a clean checkout of `main`: `cargo package` and `cargo publish`.
+The detached extras (`certpath-tlskit`, `certpath-fetch`, `certpath-cli`) are not published from here; they depend on `tlskit`.

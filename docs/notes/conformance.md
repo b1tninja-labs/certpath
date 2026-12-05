@@ -139,8 +139,12 @@ message as the signed octets and the signature value.
 The `acceptable` cases carry no required answer (Wycheproof's flag marks an encoding the specification neither requires
 nor forbids); the test records that the adapter does not accept them, not that it must. Not run: the P1363 ECDSA files
 (an X.509 `ecdsa-with-*` signature is DER), the other PSS files (the adapter does not read `RSASSA-PSS-params`), the
-RSA-encryption, AEAD, MAC, KDF and key agreement files (not signatures). The row in `ROADMAP.md` stays open: its
-named test is in the core crate, which has no verifier.
+RSA-encryption, AEAD, MAC, KDF and key agreement files (not signatures). The row is `[ok]` (2026-12-04) with its tests
+named in the adapter package, `certpath-tlskit/wycheproof::...` (the core crate has no verifier; `tests/roadmap_rows.rs`
+reads that form from `extras/certpath-tlskit/tests`). A mapping mutant that swaps a hash or a curve, maps RSASSA-PSS or
+`ecdsa-with-SHA512`, or answers a refusal as a rejection fails them; the one that removes the SHA-1 gate does not (no SHA-1
+vector is in these files) and is caught by `certpath-tlskit/adapter::tlskit_adapter_maps_x509_algorithms`
+(`docs/notes/mutations-adapter.md`).
 
 ## The 40 real CA certificates and the OpenSSL chains
 

@@ -177,10 +177,3 @@ fn working_key_and_parameters_are_inherited_per_the_rule() {
     let _ = sig::ID_ALG_UNSIGNED;
     let _ = table_for;
 }
-
-/// Stub for the open row that names this test in `ROADMAP.md`.
-#[test]
-#[ignore = "not implemented: tlskit adapter maps x509 algorithms"]
-fn tlskit_adapter_maps_x509_algorithms() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
-}

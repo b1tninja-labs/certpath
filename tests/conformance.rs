@@ -367,13 +367,6 @@ fn limbo_hostname_cases_in_scope() {
 
 /// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: wycheproof signature files via the adapter"]
-fn wycheproof_signature_files_via_the_adapter() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
-}
-
-/// Stub for the open row that names this test in `ROADMAP.md`.
-#[test]
 #[ignore = "not implemented: second reader review of section 6 1"]
 fn second_reader_review_of_section_6_1() {
     unimplemented!("ROADMAP row, see `ROADMAP.md`");

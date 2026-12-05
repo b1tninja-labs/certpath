@@ -20,6 +20,10 @@ use std::path::Path;
 
 const ROADMAP: &str = include_str!("../ROADMAP.md");
 
+/// A module written `certpath-tlskit/<file>` in a Test cell is `extras/certpath-tlskit/tests/<file>.rs`.
+const MEMBER_PREFIX: &str = "certpath-tlskit/";
+const MEMBER_TESTS: &str = "extras/certpath-tlskit/tests";
+
 /// Rows whose Test cell may say `review, no test` instead of naming a test. None.
 const REVIEW_ONLY: &[&str] = &[];
 
@@ -337,11 +341,15 @@ fn read_test_file(
     module: &str,
     cache: &mut BTreeMap<String, Option<String>>,
 ) -> Option<String> {
+    // `certpath-tlskit/<file>` names a test of the adapter package, `extras/certpath-tlskit/tests/<file>.rs`: a
+    // test that needs `tlskit` cannot live in the core crate, which depends on no signature code.
+    let path = match module.strip_prefix(MEMBER_PREFIX) {
+        Some(file) => root.join(MEMBER_TESTS).join(format!("{file}.rs")),
+        None => root.join("tests").join(format!("{module}.rs")),
+    };
     cache
         .entry(module.to_owned())
-        .or_insert_with(|| {
-            std::fs::read_to_string(root.join("tests").join(format!("{module}.rs"))).ok()
-        })
+        .or_insert_with(|| std::fs::read_to_string(path).ok())
         .clone()
 }
 
@@ -647,6 +655,19 @@ fn dependency_check_rejects_a_forward_edge() {
     assert!(none[0].starts_with("no dependency list"), "{none:?}");
     // The real matrix has none of these.
     assert_eq!(dependency_problems(ROADMAP), Vec::<String>::new());
+}
+
+#[test]
+fn member_qualified_tests_are_read_from_the_adapter_package() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut cache = BTreeMap::new();
+    // `certpath-tlskit/<file>` is `extras/certpath-tlskit/tests/<file>.rs`, not `tests/<file>.rs`.
+    let adapter = read_test_file(root, "certpath-tlskit/adapter", &mut cache).expect("adapter.rs");
+    let f = find_fn(&adapter, "tlskit_adapter_maps_x509_algorithms").expect("the adapter test");
+    assert!(f.has_test_attr && !f.ignored);
+    assert!(read_test_file(root, "certpath-tlskit/no_such_file", &mut cache).is_none());
+    // The core crate has no file of that name, so the unqualified form does not find it.
+    assert!(read_test_file(root, "adapter", &mut cache).is_none());
 }
 
 #[test]

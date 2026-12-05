@@ -45,20 +45,20 @@ let leaf = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chain
 let inputs = Inputs::new(1_798_761_600);
 
 // A trust anchor from a certificate: only its subject name and key are used.
-let anchor_cert = CertView::read(root, &inputs.read_policy)?;
+let anchor_cert = CertView::read(root, &inputs.read_policy).unwrap();
 let anchor = TrustAnchor::from_certificate(&anchor_cert);
 
 // Section 6.1. `Err` carries the step, the path position and a fixed reason; nothing of the input.
 let path: [&[u8]; 2] = [int, leaf];
-let out = validate(&path, &anchor, &inputs, &NoCrypto, &AssumeNotRevoked)?;
+let out = validate(&path, &anchor, &inputs, &NoCrypto, &AssumeNotRevoked).unwrap();
 assert_eq!(out.path_len, 2);
 // The policy sets: with the default inputs and no policy extensions the user-constrained set is empty.
 assert!(out.policy.user_constrained.is_empty());
 
 // RFC 9525 hostname verification of the target is separate from the path: the caller chooses the wildcard option.
-let target = CertView::read(leaf, &inputs.read_policy)?;
+let target = CertView::read(leaf, &inputs.read_policy).unwrap();
 let names = [Reference::Dns("leaf.example.com")];
-hostname::verify(&target, &names, Options { wildcards: false })?;
+hostname::verify(&target, &names, Options { wildcards: false }).unwrap();
 assert!(hostname::verify(&target, &[Reference::Dns("other.example.com")], Options { wildcards: false }).is_err());
 
 // Revocation is an input. `CrlChecker` applies RFC 5280 6.3 to CRLs the caller holds (OCSP answers go in through
@@ -68,13 +68,12 @@ let int2 = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chain
 let leaf2 = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/leaf-good.der"));
 let int_crl = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/int.crl.der"));
 let root_crl = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/chains/crl/root.crl.der"));
-let anchor_cert2 = CertView::read(root2, &inputs.read_policy)?;
+let anchor_cert2 = CertView::read(root2, &inputs.read_policy).unwrap();
 let anchor2 = TrustAnchor::from_certificate(&anchor_cert2);
 let path2: [&[u8]; 2] = [int2, leaf2];
 let crls = [CrlInput::by_ca(int_crl), CrlInput::by_ca(root_crl)];
 let checker = CrlChecker::new(&path2, anchor2, &inputs, &NoCrypto, CrlSet::new(&crls));
-validate(&path2, &anchor2, &inputs, &NoCrypto, &checker)?;
-# Ok::<(), Box<dyn std::error::Error>>(())
+validate(&path2, &anchor2, &inputs, &NoCrypto, &checker).unwrap();
 ```
 
 Command line: `extras/certpath-cli` builds a `certpath` binary over this crate (`docs/cli.md`).

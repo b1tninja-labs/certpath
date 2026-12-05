@@ -5,8 +5,9 @@
 //! (k), (l), (m), (n), (o), 6.1.5 (f) over a path the caller supplies: signature (through the caller's
 //! [`SignatureVerifier`]), validity at the caller's time, revocation status (the caller's [`RevocationStatus`], or [`CrlChecker`], which applies RFC 5280 6.3 to CRLs the caller supplies),
 //! issuer chaining by the RFC 5280 7.1 name match, basic constraints, path length, key usage and critical
-//! extensions. Policy processing (6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j)) and name constraints are **not
-//! built**: a path that carries a policy or name constraint extension in an intermediate is refused, never
+//! extensions. Name constraints (RFC 5280 4.2.1.10, 6.1.3 (b), (c), 6.1.4 (g)) are processed by
+//! [`name_constraints`]. Policy processing (6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j)) is **not built**: a path
+//! that carries a policy extension in an intermediate is refused, never
 //! silently accepted. `ROADMAP.md` is the authority on what is built.
 //!
 
@@ -20,6 +21,7 @@ pub mod chain;
 pub mod critical;
 pub mod crl;
 pub mod inputs;
+pub mod name_constraints;
 pub mod names;
 pub mod reader;
 pub mod result;

@@ -43,7 +43,7 @@ fn recognised_set_is_declared_once() {
             "{arcs:?}"
         );
     }
-    // Recognised but not built: refused in both positions (name constraints only matter in an intermediate).
+    // Recognised but not built: refused in both positions.
     for arcs in [
         oids::POLICY_MAPPINGS,
         oids::POLICY_CONSTRAINTS,
@@ -52,9 +52,10 @@ fn recognised_set_is_declared_once() {
         assert_eq!(class_of(arcs, Position::Intermediate), Class::NotBuilt);
         assert_eq!(class_of(arcs, Position::Target), Class::NotBuilt);
     }
+    // Name constraints are processed in an intermediate (6.1.4 (g)) and merely decoded in the target.
     assert_eq!(
         class_of(oids::NAME_CONSTRAINTS, Position::Intermediate),
-        Class::NotBuilt
+        Class::Processed
     );
     assert_eq!(
         class_of(oids::NAME_CONSTRAINTS, Position::Target),
@@ -193,15 +194,12 @@ fn recognised_non_critical_extensions_are_processed() {
         Reason::UndecodableExtension
     );
     // Extensions whose processing is not built are refused whether critical or not: a silent skip would drop the
-    // check they carry. (OpenSSL accepts these two chains; certpath fails closed until M6 and M7 are built.)
+    // check they carry. (OpenSSL accepts this chain; certpath fails closed until M7 is built. Name constraints are
+    // processed since M6: the same chain with a critical nameConstraints validates, see `tests/nameconstraints.rs`.)
     let (root, int, leaf) = (fixture("root"), fixture("int-nc"), fixture("leaf-nc"));
     let a = anchor_of(&root);
     let path: [&[u8]; 2] = [&int, &leaf];
-    let e = run(&path, &a, T2027, &table_for(&root, &path)).unwrap_err();
-    assert_eq!(
-        (e.step, e.index, e.reason),
-        (Step::Extensions, 0, Reason::UnsupportedExtension)
-    );
+    assert!(run(&path, &a, T2027, &table_for(&root, &path)).is_ok());
     let (int, leaf) = (fixture("int-pc"), fixture("leaf-pc"));
     let path: [&[u8]; 2] = [&int, &leaf];
     let e = run(&path, &a, T2027, &table_for(&root, &path)).unwrap_err();

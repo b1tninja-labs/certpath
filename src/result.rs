@@ -11,6 +11,7 @@ use crate::basic;
 use crate::chain;
 use crate::critical::{self, Position};
 use crate::inputs::Inputs;
+use crate::name_constraints::NameConstraintState;
 use crate::names::{self, NameError};
 use crate::reader::CertView;
 use crate::revocation::{self, RevocationStatus, Status};
@@ -35,6 +36,8 @@ pub enum Step {
     Revocation,
     /// 6.1.3 (a) (4): the issuer name.
     IssuerName,
+    /// 6.1.3 (b) and (c), and 6.1.4 (g): name constraints.
+    NameConstraints,
     /// 6.1.4 (k): basic constraints.
     BasicConstraints,
     /// 6.1.4 (l) and (m): the path length.
@@ -93,9 +96,24 @@ pub enum Reason {
     UndecodableExtension,
     /// A critical extension is not recognised.
     UnrecognisedCriticalExtension,
-    /// An extension whose processing is not built (policy mappings, policy constraints, inhibit anyPolicy, name
-    /// constraints in an intermediate).
+    /// An extension whose processing is not built (policy mappings, policy constraints, inhibit anyPolicy).
     UnsupportedExtension,
+    /// A name is not within any permitted subtree of its type (6.1.3 (b)).
+    NameNotPermitted,
+    /// A name is within an excluded subtree (6.1.3 (c)).
+    NameExcluded,
+    /// A constraint, or a constrained name form, that this crate does not process: an `otherName`, `x400Address`,
+    /// `ediPartyName` or `registeredID` constraint when such a name appears, a constraint whose syntax the matching
+    /// rules do not define, or a name with text outside the supported subset.
+    NameConstraintUnsupported,
+    /// A critical or non-critical name constraint with a nonzero `minimum` or a `maximum` for a name form that
+    /// appears (RFC 5280 4.2.1.10): not processed, so rejected.
+    NameConstraintBaseDistance,
+    /// A name or a constraint that cannot be interpreted: an empty label, a URI without a host name that is a fully
+    /// qualified domain name, a mailbox without a host, an `iPAddress` mask that is not a prefix.
+    NameMalformed,
+    /// The name constraint state grew past [`crate::name_constraints::MAX_SUBTREES`] subtrees of one type.
+    NameConstraintLimit,
     /// The target does not permit the caller's purpose.
     PurposeNotPermitted,
 }
@@ -176,6 +194,8 @@ pub fn validate<'a>(
     let mut key = WorkingKey::from_spki(anchor.key);
     let mut issuer_name = anchor.name;
     let mut max_path_length = n;
+    // 6.1.2 (b), (c): no restriction until a certificate imposes one.
+    let mut subtrees = NameConstraintState::new();
     for (i, der) in path.iter().enumerate() {
         let last = i + 1 == n;
         let cert = CertView::read(der, &inputs.read_policy)
@@ -207,19 +227,32 @@ pub fn validate<'a>(
         {
             return Err(err(Step::IssuerName, i, Reason::IssuerMismatch));
         }
-        // 6.1.3 (b) to (f): name constraints and policy processing are not built; their extensions are refused by
-        // the extension step below.
+        // 6.1.3 (b), (c): skipped for a self-issued certificate unless it is the last in the path.
+        let self_issued = if last {
+            false
+        } else {
+            names::self_issued(cert.subject(), cert.issuer())
+                .map_err(|e| err(Step::PathLength, i, name_reason(e)))?
+        };
+        if !self_issued {
+            subtrees
+                .check(&cert)
+                .map_err(|r| err(Step::NameConstraints, i, r))?;
+        }
+        // 6.1.3 (d) to (f): policy processing is not built; its extensions are refused by the extension step below.
         if last {
             // 6.1.5 (c) to (e), (f).
             key = key.handoff(cert.spki());
             critical::check(&cert, Position::Target).map_err(|r| err(Step::Extensions, i, r))?;
             usage::check_purpose(&cert, &inputs.purpose).map_err(|r| err(Step::Purpose, i, r))?;
         } else {
-            let self_issued = names::self_issued(cert.subject(), cert.issuer())
-                .map_err(|e| err(Step::PathLength, i, name_reason(e)))?;
             // 6.1.4 (c) to (f).
             issuer_name = cert.subject();
             key = key.handoff(cert.spki());
+            // 6.1.4 (g): applies to a self-issued certificate too.
+            subtrees
+                .apply(&cert)
+                .map_err(|r| err(Step::NameConstraints, i, r))?;
             // 6.1.4 (k), (l), (m), (n), (o).
             let constraint =
                 basic::intermediate_must_assert_ca(&cert, inputs.accept_v1_v2_intermediates)

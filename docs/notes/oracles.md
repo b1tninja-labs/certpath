@@ -27,9 +27,32 @@ once. What each result established, and where certpath agrees or differs:
 | keyUsage without keyCertSign | invalid CA, key usage does not include certificate signing | `KeyUsage` |
 | critical unknown extension in the leaf | unhandled critical extension | `Extensions` at the target |
 | wrong root (same subject, other key) | unable to get local issuer certificate | `Signature`, `SignatureRejected` (certpath is not given a candidate set to search) |
-| intermediate with a critical nameConstraints, intermediate with a critical policyConstraints | OK | **refused**, `UnsupportedExtension`: name constraint and policy processing are not built, and accepting the extension unprocessed would drop the check it carries |
+| intermediate with a critical nameConstraints | OK | **refused** (`UnsupportedExtension`) until M6; since 2026-12-04 processed and **accepted**, as the oracle says (`tests/critical.rs`) |
+| intermediate with a critical policyConstraints | OK | **refused**, `UnsupportedExtension`: policy processing is not built, and accepting the extension unprocessed would drop the check it carries |
 
-The last row is a deliberate difference, not an agreement. These two cases hold no verdict about names or policies.
+The last row is a deliberate difference, not an agreement. That case holds no verdict about policies.
+
+## Git's OpenSSL 3.5.6, name constraints (`nc`, 2026-12-04)
+
+The same binary generated a second set, `tests/data/chains/nc-*.der`, with `tests/data/chains/gen-nc.sh` (run in an empty
+directory outside the repository; the keys were discarded, the signatures differ on every run, so the `.der` files are the
+fixtures). One root (`nc-root`), one CA (`nc-ca`) with a critical nameConstraints, and fourteen leaves issued by it, valid
+2026-01-01 to 2036-01-01. The CA permits DNS `example.com`, IP `192.0.2.0/24`, email `example.com`, URI `.example.com` and
+directoryName `C=US, O=Test`, and excludes DNS `bad.example.com` and IP `192.0.2.128/25`. Every leaf subject is under
+`C=US, O=Test` except `nc-leaf-dn-other` (`C=DE`). `tests/data/chains/oracle-nc.txt` holds `openssl verify -attime 1798761600
+-CAfile nc-root -untrusted nc-ca <leaf>` for each, run once, with OpenSSL's error code and text. `nameconstraints::
+openssl_name_constraint_chains_agree_with_the_oracle` requires certpath's accept or reject to equal OpenSSL's for all 14:
+
+| Leaf | `openssl verify` | certpath |
+|---|---|---|
+| `dns-ok` (`www.example.com`), `ip-ok` (192.0.2.5), `email-ok` (`user@example.com`), `uri-ok` (`http://a.example.com/x`), `nosan`, `dn-deep` (extra OU, within) | OK | accepted |
+| `dns-other` (`www.example.net`), `ip-outside`, `email-sub` (`user@mail.example.com`: a host constraint is not a domain), `uri-bare` (`http://example.com/x` under `.example.com`), `dn-other` (`C=DE`) | error 47 permitted subtree violation | `NameConstraints`, index 1, `NameNotPermitted` |
+| `dns-excluded` (`x.bad.example.com`), `ip-excluded` (192.0.2.200) | error 48 excluded subtree violation | `NameConstraints`, index 1, `NameExcluded` |
+| `uri-ip` (`http://192.0.2.1/x`) | error 47 permitted subtree violation | `NameConstraints`, index 1, `NameMalformed` (RFC 5280 4.2.1.10 paragraph 6: reject; the reason is more specific) |
+
+Known difference, not exercised by these fixtures: OpenSSL applies a subject `emailAddress` to rfc822Name constraints
+whatever the subjectAltName holds; certpath applies it only when there is no subjectAltName, as RFC 5280 4.2.1.10
+paragraph 9 words it (`docs/notes/nameconstraints.md`).
 
 ## NIST PKITS 1.0.1
 

@@ -3,7 +3,7 @@
 //! The recognised set is declared once, in [`classify`]. A critical extension outside it fails the path; a
 //! recognised extension whose value does not decode fails the path whatever its criticality; an extension x509kit
 //! could not parse fails the path because its criticality is unknown. The extensions whose processing is **not
-//! built** (policy mappings, policy constraints, inhibit anyPolicy, and name constraints in an intermediate) fail
+//! built** (policy mappings, policy constraints, inhibit anyPolicy) fail
 //! the path whether critical or not: accepting them unprocessed would make the checks they carry silently absent.
 
 use crate::reader::CertView;
@@ -33,7 +33,7 @@ pub enum Class {
 
 /// The recognised set, in one place.
 #[must_use]
-pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, position: Position) -> Class {
+pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, _position: Position) -> Class {
     let is = |arcs: &[u64]| oids::is(oid, arcs);
     if is(oids::BASIC_CONSTRAINTS)
         || is(oids::KEY_USAGE)
@@ -45,11 +45,11 @@ pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, position: Position) -> Clas
     } else if is(oids::POLICY_MAPPINGS)
         || is(oids::POLICY_CONSTRAINTS)
         || is(oids::INHIBIT_ANY_POLICY)
-        || (is(oids::NAME_CONSTRAINTS) && position == Position::Intermediate)
     {
         Class::NotBuilt
     } else if is(oids::NAME_CONSTRAINTS) {
-        // A target's name constraints constrain nothing: step (g) runs for certificates 1 to n-1 only.
+        // Processed by `name_constraints` in an intermediate (6.1.4 (g)); a target's constrain nothing (step (g)
+        // runs for certificates 1 to n-1 only), but must still decode.
         Class::Processed
     } else {
         Class::Unrecognised

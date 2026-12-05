@@ -81,3 +81,7 @@ is still set and is removed in a separate commit only when certpath's turn comes
 `cargo package` fails today only because `berkit` (and then `x509kit`) are not on crates.io. After `berkit` and `x509kit` 0.1.0 are
 indexed: remove `publish = false`, commit, push, then from a clean checkout of `main`: `cargo package` and `cargo publish`.
 The detached extras (`certpath-tlskit`, `certpath-fetch`, `certpath-cli`) are not published from here; they depend on `tlskit`.
+
+## Status
+
+Published on crates.io at 0.1.0 on 2026-12-05: certpath, with a trusted publisher entry (owner b1tninja-labs, workflow `release.yml`, environment `release`). A published version cannot be replaced: a change that should be released needs a version bump first, and a `v*` tag runs `release.yml` (the owner approves it as the `release` reviewer). The detached extras stay `publish = false`.

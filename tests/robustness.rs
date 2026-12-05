@@ -70,11 +70,157 @@ fn built_path_mutations_fail_closed() {
     assert!(ec > 4000 && rsa > 3000, "{ec} {rsa}");
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// The sweep of [`sweep`] over any path: `certs` ordered from the certificate issued by the anchor to the target,
+/// every single-octet corruption (four masks), every truncation and one trailing octet of each, at `time`. The verifier
+/// is a table of the original signatures, so an acceptance could only come from a corruption the checks missed.
+/// Returns the number of cases run.
+fn sweep_path(label: &str, anchor_der: &[u8], certs: &[Vec<u8>], time: i64) -> usize {
+    let anchor = anchor_of(anchor_der);
+    let originals: Vec<&[u8]> = certs.iter().map(Vec::as_slice).collect();
+    let table = table_for(anchor_der, &originals);
+    let inputs = Inputs::new(time);
+    let go = |path: &[&[u8]]| {
+        catch_unwind(AssertUnwindSafe(|| {
+            validate(path, &anchor, &inputs, &table, &AssumeNotRevoked).map(|_| ())
+        }))
+    };
+    assert!(
+        go(&originals).is_ok_and(|r| r.is_ok()),
+        "{label}: the unmodified path validates"
+    );
+    let mut cases = 0;
+    for which in 0..certs.len() {
+        let original = &certs[which];
+        let mut run = |mutated: &[u8], what: &str| {
+            let mut path = originals.clone();
+            path[which] = mutated;
+            cases += 1;
+            // No panic, and a typed result: an `Err` naming a step and a position inside the path, never an `Ok`.
+            match go(&path) {
+                Err(payload) => {
+                    drop(payload);
+                    panic!("{label}: certificate {which} panicked after {what}")
+                }
+                Ok(Ok(())) => panic!("{label}: certificate {which} accepted after {what}"),
+                Ok(Err(e)) => assert!(e.index < path.len(), "{label}: {e} after {what}"),
+            }
+        };
+        for p in 0..original.len() {
+            for mask in [0x01u8, 0x80, 0xff, 0x55] {
+                let mut m = original.clone();
+                m[p] ^= mask;
+                run(&m, &format!("xor {mask:#04x} at {p}"));
+            }
+        }
+        for len in 0..original.len() {
+            run(&original[..len], &format!("truncation to {len}"));
+        }
+        let mut longer = original.clone();
+        longer.push(0);
+        run(&longer, "a trailing octet");
+    }
+    cases
+}
+
+fn appendix_c(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/tests/data/rfc5280/{name}.der",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// A three-certificate path under `Anchor` whose first CA carries name constraints and policy mappings, whose second
+/// carries a policy constraint and whose target names a host and a policy: the constraint and policy code is reached
+/// by the unmodified path and by every corruption that survives parsing.
+fn constrained_path() -> (Vec<u8>, Vec<Vec<u8>>) {
+    use common::{ID_NAME_CONSTRAINTS, ext, seq, tlv};
+    let dns = |s: &str| tlv(0x82, s.as_bytes());
+    let subtree = |s: &str| seq(&[&dns(s)]);
+    let nc_value = seq(&[
+        &tlv(0xa0, &subtree("example.com")),
+        &tlv(0xa1, &subtree("bad.example.com")),
+    ]);
+    let san = ext(&[2, 5, 29, 17], false, &seq(&[&dns("host.example.com")]));
+    let exts: [Vec<Vec<u8>>; 3] = [
+        vec![
+            ext(ID_NAME_CONSTRAINTS, true, &nc_value),
+            polcerts::cpol(&["p1"]),
+            polcerts::pmap(&[("p1", "p2")]),
+        ],
+        vec![polcerts::cpol(&["p2"]), polcerts::pcons(Some(0), None)],
+        vec![san, polcerts::cpol(&["p2"])],
+    ];
+    let certs = exts
+        .into_iter()
+        .enumerate()
+        .map(|(i, e)| polcerts::path_cert(i, 3, e))
+        .collect();
+    (polcerts::path_anchor(), certs)
+}
+
+/// 2005-01-01T00:00:00Z, inside the validity of the Appendix C certificates.
+const T2005: i64 = 1_104_537_600;
+
 #[test]
-#[ignore = "not implemented: mutation sweep fails closed"]
 fn mutation_sweep_fails_closed() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // RFC 5280 appendix C: the end entity under the self-signed CA, and the longer path in which the self-signed
+    // certificate is also a member (RSA with SHA-1 certificates, 578 and 629 octets).
+    let (c1, c2) = (appendix_c("c1"), appendix_c("c2"));
+    let minimal = sweep_path("appendix C", &c1, std::slice::from_ref(&c2), T2005);
+    let longer = sweep_path("appendix C, both", &c1, &[c1.clone(), c2], T2005);
+    assert_eq!((minimal, longer), (5 * 629 + 1, 5 * 629 + 1 + 5 * 578 + 1));
+    // A built path with name constraints, policy mappings and a policy constraint.
+    let (anchor, certs) = constrained_path();
+    let built = sweep_path("constrained path", &anchor, &certs, T2027);
+    assert_eq!(built, 4523);
+    // The same path with an accept-everything verifier so that the signature step cannot end every case: no panic,
+    // a typed result, and a name outside the permitted subtree and a failed policy outcome are among the ends of some corruptions
+    // (the sweep reaches the code it is meant to cover). A corruption of an octet no step reads (a serial number) is
+    // accepted here and is not an error; with the table above every one of them is refused.
+    let anchor_cert = anchor_of(&anchor);
+    let originals: Vec<&[u8]> = certs.iter().map(Vec::as_slice).collect();
+    let inputs = Inputs::new(T2027);
+    let mut steps = std::collections::BTreeSet::new();
+    for which in 0..certs.len() {
+        for p in 0..certs[which].len() {
+            for mask in [0x01u8, 0x80, 0xff, 0x55] {
+                let mut m = certs[which].clone();
+                m[p] ^= mask;
+                let mut path = originals.clone();
+                path[which] = &m;
+                let r = catch_unwind(AssertUnwindSafe(|| {
+                    validate(
+                        &path,
+                        &anchor_cert,
+                        &inputs,
+                        &common::AcceptAll,
+                        &AssumeNotRevoked,
+                    )
+                    .map(|_| ())
+                }));
+                if let Ok(Err(e)) = r {
+                    steps.insert(format!("{:?}/{:?}", e.step, e.reason));
+                } else {
+                    assert!(
+                        r.is_ok(),
+                        "certificate {which} panicked after xor {mask:#04x} at {p}"
+                    );
+                }
+            }
+        }
+    }
+    for reached in [
+        "NameConstraints/NameNotPermitted",
+        "Policy/PolicyRequired",
+        "Reading/Unreadable",
+        "Validity/Expired",
+    ] {
+        assert!(
+            steps.contains(reached),
+            "no corruption ended at {reached}: {steps:?}"
+        );
+    }
 }
 
 /// `k` policies per certificate, mapped to each other in every pair: the shape of RFC 9618 3.2 for `k = 2`.

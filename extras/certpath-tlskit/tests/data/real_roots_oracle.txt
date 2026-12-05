@@ -1,0 +1,40 @@
+01	1432598400	ecdsa-with-SHA256	OK 
+02	1352764800	ecdsa-with-SHA256	OK 
+03	1503403626	ecdsa-with-SHA256	OK 
+04	1375358400	ecdsa-with-SHA384	OK 
+05	1576710405	ecdsa-with-SHA384	OK 
+06	1747785600	ecdsa-with-SHA384	C=US, O=Microsoft Corporation, CN=Microsoft TLS ECC Root G2 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+07	1455300843	ecdsa-with-SHA256	OK 
+08	1689602400	ecdsa-with-SHA512	OK 
+09	861235200	sha1WithRSAEncryption	O=VeriSign Trust Network, OU=VeriSign, Inc., OU=VeriSign International Server CA - Class 3, OU=www.verisign.com/CPS Incorp.by Ref. LIABILITY LTD.(c)97 VeriSign error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+10	822873600	md2WithRSAEncryption	OK 
+11	838857600	md5WithRSAEncryption	OK 
+12	1243573239	sha256WithRSAEncryption	OK 
+13	1023792399	sha1WithRSAEncryption	OK 
+14	970348339	sha1WithRSAEncryption	OK 
+15	1617062400	sha256WithRSAEncryption	C=US, O=DigiCert Inc, CN=DigiCert Global G2 TLS RSA SHA256 2020 CA1 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+16	1237370400	sha256WithRSAEncryption	OK 
+17	1542758400	sha256WithRSAEncryption	C=BE, O=GlobalSign nv-sa, CN=GlobalSign RSA OV SSL CA 2018 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+18	904651200	sha1WithRSAEncryption	OK 
+19	1509625473	sha256WithRSAEncryption	C=US, O=DigiCert Inc, OU=www.digicert.com, CN=RapidSSL TLS RSA CA G1 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+20	1162927878	sha1WithRSAEncryption	OK 
+21	1616371200	sha384WithRSAEncryption	C=GB, O=Sectigo Limited, CN=Sectigo Public Server Authentication CA DV R36 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+22	1747180800	sha384WithRSAEncryption	C=GB, O=Sectigo Limited, CN=Sectigo Public Server Authentication CA OV R40 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+23	1317890396	sha512WithRSAEncryption	OK 
+24	1466553600	sha384WithRSAEncryption	OK 
+25	1466553600	sha384WithRSAEncryption	OK 
+26	1418169600	sha384WithRSAEncryption	OK 
+27	1553040000	sha384WithRSAEncryption	OK 
+28	1756382400	sha256WithRSAEncryption	C=US, O=GoDaddy.com, CN=GoDaddy TLS Intermediate CA DV - R1v1 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+29	1756382400	sha256WithRSAEncryption	OK 
+30	1433415878	sha256WithRSAEncryption	OK 
+31	1389895943	sha256WithRSAEncryption	OK 
+32	1723150458	sha384WithRSAEncryption	C=US, O=Microsoft Corporation, CN=Microsoft Code Signing PCA 2024 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+33	989450362	sha1WithRSAEncryption	OK 
+34	1754078580	sha384WithRSAEncryption	C=US, O=Microsoft Corporation, CN=Microsoft TLS G2 RSA CA OCSP 02 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+35	1754078579	sha384WithRSAEncryption	C=US, O=Microsoft Corporation, CN=Microsoft TLS G2 RSA CA OCSP 04 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+36	1754078582	sha384WithRSAEncryption	C=US, O=Microsoft Corporation, CN=Microsoft TLS G2 RSA CA OCSP 16 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+37	1747785600	sha384WithRSAEncryption	C=US, O=Microsoft Corporation, CN=Microsoft TLS RSA Root G2 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+38	1723152983	sha384WithRSAEncryption	C=US, O=Microsoft Corporation, CN=Microsoft Windows Code Signing PCA 2024 error 20 at 0 depth lookup: unable to get local issuer certificate error verification failed 
+39	1661445262	sha256WithRSAEncryption	OK 
+40	1616371200	sha384WithRSAEncryption	OK 

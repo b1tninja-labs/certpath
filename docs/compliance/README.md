@@ -6,8 +6,8 @@ excluded, only prioritised. The three tables here say, statement by statement, w
 
 | File | Rows | ok | partial | open | na | deviation |
 |---|---|---|---|---|---|---|
-| rfc5280.tsv | 335 | 159 | 17 | 6 | 153 | 0 |
-| rfc9525.tsv | 34 | 17 | 0 | 0 | 16 | 1 |
+| rfc5280.tsv | 335 | 167 | 15 | 0 | 153 | 0 |
+| rfc9525.tsv | 34 | 18 | 0 | 0 | 16 | 0 |
 | rfc6960.tsv | 35 | 23 | 2 | 0 | 10 | 0 |
 
 ## What is in them
@@ -42,7 +42,7 @@ Statuses:
 - `open`: not built. The test is an `#[ignore]` stub that is also the first test of an open row of `ROADMAP.md` M11.
 - `na`: the statement does not bind a validator, or needs I/O the core does not have; the note says which. A `certificate
   issuer` row that x509kit's lint covers names its finding (`x509kit::profile::Finding::...`).
-- `deviation`: certpath does otherwise, by an owner decision named in the note (RFC 9525 section 6.3 paragraph 3: D9).
+- `deviation`: certpath does otherwise, by an owner decision named in the note. None now: the one that was (RFC 9525 section 6.3 paragraph 3, D9) became `ok` when IDNA2008 was built (2026-12-05, `docs/notes/idna.md`).
 
 ## Findings of the matrix
 
@@ -78,9 +78,9 @@ Effort guesses: S under a day, M a few days, L a week or more. The open rows are
 | B8 | Recognise the key identifier extensions (and treat a critical cRLDistributionPoints by its decoding): 4.2 paragraph 5. **Built 2026-12-05**, with the opt-in AKI against issuer SKI check | RFC5280§4.2¶5 | S |
 | B7 | Measure and enforce the ASN.1 `ub-*` bounds of appendix A. **Built 2026-12-05** as an opt-in strict profile (`Inputs::strict_profile`, off by default); the row is `partial` | RFC5280§A.1¶162 | S |
 | B5 | Opt-in strict profile mode over x509kit's lint (every MUST of the `certificate issuer` rows that the lint covers: serial, unique ids, key usage, key identifiers, criticality of name constraints, policy constraints, inhibitAnyPolicy, subjectAltName shape) | about 30 `na` issuer rows become checkable | M |
-| B3 | IRI to URI mapping and URI normalisation (7.4), IDN hosts in URI names | RFC5280§7.4 (6 rows) | M |
+| B3 | **Done 2026-12-05.** IRI to URI mapping and URI normalisation (7.4), IDN hosts in URI names | RFC5280§7.4 (6 rows) | M |
 | B6 | RFC 5914 TrustAnchorInfo and CertPathControls | RFC5937§2¶2 | M |
-| B2 | IDNA2008: U-label to A-label conversion and A-label validity for references and domainComponent values (RFC 9549 2.3, 2.4; RFC 9525 6.3 paragraph 3, today D9), which would let the D9 deviation row become `ok` | RFC9525§6.3¶3, RFC5280§7.1¶7, 7.2¶13 | L |
+| B2 | **Done 2026-12-05.** IDNA2008: U-label to A-label conversion and A-label validity for references and domainComponent values (RFC 9549 2.3, 2.4; RFC 9525 6.3 paragraph 3, was D9); the D9 deviation row is `ok` | RFC9525§6.3¶3, RFC5280§7.1¶7, 7.2¶13 | L |
 | B1 | RFC 4518 preparation of TeletexString, BMPString and UniversalString (T.61 and UCS transcodings). **Built 2026-12-05** for BMPString and UniversalString and for TeletexString as the opt-in Latin-1 reading (`TeletexMapping::Latin1`); the T.61 repertoire is not built (not in the corpus) | RFC5280§4.1.2.6¶7 done, §7.1¶1b `partial` | L |
 | B4 | CRL fetching, cache update and freshestCRL-driven delta selection (6.3.3 (a)) in a member crate with I/O | RFC5280§6.3.3¶3, ¶5 | L |
 

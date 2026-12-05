@@ -501,18 +501,144 @@ fn teletex_bmp_and_universal_strings_are_prepared_for_comparison() {
     }
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B2.
+/// Backlog B2 (`ROADMAP.md` M11, `docs/notes/idna.md`): U-labels are converted to A-labels by IDNA2008 for reference
+/// identifiers (RFC 9525 6.3 paragraph 3, the former deviation D9) and for domainComponent values (RFC 9549 2.4), and
+/// A-labels are checked for validity everywhere a name is compared. The detail is `tests/idna.rs`.
 #[test]
-#[ignore = "not implemented: IDNA2008 U-label to A-label conversion for reference identifiers and domainComponent values"]
 fn u_labels_are_converted_by_idna2008_for_references_and_domain_components() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::CertView;
+    use certpath::hostname::{Error, Options, Reference, verify};
+    use certpath::names::{NameError, dn_matches, idna};
+    use common::{UTF8, attr, name};
+    use x509kit::{Name, Policy};
+
+    fn n(bytes: &[u8]) -> Name<'_> {
+        Name::decode(bytes, &Policy::STRICT).unwrap()
+    }
+
+    // A reference identifier given in Unicode matches the A-label the certificate carries; a reference that is
+    // not valid IDNA2008 (upper case: no mapping) is refused, as is a certificate-side fake A-label.
+    let san = |names: &[&str]| {
+        let entries: Vec<Vec<u8>> = names.iter().map(|n| tlv(0x82, n.as_bytes())).collect();
+        let refs: Vec<&[u8]> = entries.iter().map(Vec::as_slice).collect();
+        ext(&[2, 5, 29, 17], false, &seq(&refs))
+    };
+    let der = Builder::new("Root", "Leaf", 2)
+        .with(san(&["www.xn--bcher-kva.example"]))
+        .build();
+    let view = CertView::read(&der, &Policy::STRICT).unwrap();
+    let plain = Options { wildcards: false };
+    assert_eq!(
+        verify(&view, &[Reference::DnsU("www.b\u{fc}cher.example")], plain).map(|m| m.index),
+        Ok(0)
+    );
+    assert_eq!(
+        verify(&view, &[Reference::Dns("www.b\u{fc}cher.example")], plain),
+        Err(Error::InvalidReference(0)),
+        "the A-label-only reference stays refused"
+    );
+    assert_eq!(
+        verify(&view, &[Reference::DnsU("www.B\u{fc}cher.example")], plain),
+        Err(Error::InvalidReference(0))
+    );
+    assert_eq!(
+        verify(&view, &[Reference::Dns("www.xn--bcher-kv.example")], plain),
+        Err(Error::InvalidReference(0))
+    );
+    // Conversion helpers for a caller who wants the A-label text.
+    assert_eq!(
+        idna::domain_to_ascii("www.b\u{fc}cher.example").unwrap(),
+        "www.xn--bcher-kva.example"
+    );
+    assert_eq!(
+        idna::domain_to_unicode("www.xn--bcher-kva.example").unwrap(),
+        "www.b\u{fc}cher.example"
+    );
+
+    // domainComponent: a U-label equals its A-label; an invalid one is malformed, not a mismatch (RFC 9549 2.4).
+    let dc = |tag, s: &str| name(&[attr(common::DC, tag, s)]);
+    let (a, u) = (dc(common::IA5, "xn--bcher-kva"), dc(UTF8, "b\u{fc}cher"));
+    assert_eq!(dn_matches(n(&a), n(&u)), Ok(true));
+    assert_eq!(dn_matches(n(&u), n(&dc(common::IA5, "example"))), Ok(false));
+    assert_eq!(
+        dn_matches(n(&dc(UTF8, "B\u{fc}cher")), n(&a)),
+        Err(NameError::Malformed)
+    );
+    assert_eq!(
+        dn_matches(n(&dc(common::IA5, "xn--bcher-kv")), n(&a)),
+        Err(NameError::Malformed)
+    );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B3.
+/// Backlog B3 (`ROADMAP.md` M11, `docs/notes/idna.md`): the IRI to URI mapping of RFC 3987 3.1, the syntax-based and
+/// scheme-based normalization RFC 5280 7.4 requires (ldap, http, https and ftp are the recognized schemes), and the
+/// host of a URI name under a name constraint: percent-encodings normalized and an internationalized host converted to
+/// A-labels by IDNA2008. The detail is `tests/uri.rs` and `tests/idna.rs`.
 #[test]
-#[ignore = "not implemented: IRI to URI mapping and URI normalisation for URI name constraints"]
 fn iris_and_uri_normalisation_for_uri_name_constraints() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::name_constraints::{MatchError, uri_within};
+    use certpath::names::uri::{iri_to_uri, normalize, uris_equal};
+
+    // RFC 3987 3.1 paragraphs 12 and 30: the mapping, NFC first (RFC 5280 7.4 paragraph 3), the host not converted
+    // before it (paragraph 5).
+    assert_eq!(
+        iri_to_uri("http://www.example.org/red%09ros\u{e9}#red").unwrap(),
+        "http://www.example.org/red%09ros%C3%A9#red"
+    );
+    assert_eq!(
+        iri_to_uri("http://r\u{e9}sum\u{e9}.example.org/").unwrap(),
+        "http://r%C3%A9sum%C3%A9.example.org/"
+    );
+    // RFC 3986 6.2.2 and 6.2.3 and RFC 9110 4.2.3 examples.
+    assert_eq!(
+        uris_equal(
+            "example://a/b/c/%7Bfoo%7D",
+            "eXAMPLE://a/./b/../b/%63/%7bfoo%7d"
+        ),
+        Ok(true)
+    );
+    for u in [
+        "http://example.com",
+        "http://example.com:/",
+        "http://example.com:80/",
+    ] {
+        assert_eq!(uris_equal(u, "http://example.com/"), Ok(true), "{u}");
+    }
+    assert_eq!(
+        uris_equal("http://example.com/?", "http://example.com/"),
+        Ok(false)
+    );
+    assert_eq!(
+        uris_equal("foo://h:80/", "foo://h/"),
+        Ok(false),
+        "no scheme-based step for an unrecognized scheme"
+    );
+    assert_eq!(normalize("ldap://H:389/dc=x").unwrap(), "ldap://h/dc=x");
+    assert_eq!(normalize("ftp://H:21").unwrap(), "ftp://h/");
+    // A URI name under a name constraint: the host after normalization, an IDN host as A-labels.
+    assert_eq!(
+        uri_within(
+            "https://r%C3%A9sum%C3%A9.example/x",
+            "xn--rsum-bpad.example"
+        ),
+        Ok(true)
+    );
+    assert_eq!(
+        uri_within("https://ex%61mple.example:443/", "example.example"),
+        Ok(true)
+    );
+    assert_eq!(
+        uri_within(
+            "https://www.r%C3%A9sum%C3%A9.example/",
+            ".xn--rsum-bpad.example"
+        ),
+        Ok(true)
+    );
+    assert_eq!(
+        uri_within("https://r%C3%89sum%C3%A9.example/", "example"),
+        Err(MatchError::NotConstrainable),
+        "an upper-case U-label is no IDNA2008 label"
+    );
 }
 
 /// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B4.

@@ -91,10 +91,10 @@ refused by `hostname::verify` alone; over the whole corpus 5,939, 14 and 2,807 o
 **Result.** Every answer that differs from limbo's expectation is a row of `tests/data/limbo_divergences.tsv` (id,
 expected, the answer with the accept-all verifier of the core crate, the answer with real signatures through the
 adapter, class), and `conformance::limbo_cases_in_scope` and `extras/certpath-tlskit/tests/limbo.rs` require the set and
-each answer to match exactly. The committed 677 give 60 divergences with the accept-all verifier and 50 with real
-signatures (the same 50 plus 10 in which a bad signature or an unsupported key is only caught by a real verifier). All
-50 are classified; **none was resolved by changing the validator**, and every one is a row where certpath is more
-permissive than limbo (46 `F` accepted) or refuses a form it does not process (4 `S` rejected). Counts by class:
+each answer to match exactly. The committed 677 give 58 divergences with the accept-all verifier and 48 with real
+signatures (the same 48 plus 10 in which a bad signature or an unsupported key is only caught by a real verifier). All
+48 are classified; **none was resolved by changing the validator** except the two named after the table, and every one is a row where certpath is more
+permissive than limbo (44 `F` accepted) or refuses a form it does not process (4 `S` rejected). Counts by class:
 
 | Class | n | What limbo expects, and why certpath answers otherwise |
 |---|---|---|
@@ -106,7 +106,12 @@ permissive than limbo (46 `F` accepted) or refuses a form it does not process (4
 | `WILDCARD-NC` | 2 | A `*.example.com` SAN against an excluded `bar.example.com` (`cve-2025-61727`). RFC 5280 gives no wildcard semantics to a dNSName in a SAN; certpath compares the name as written, so the wildcard is not inside the excluded subtree. The expectation rests on RFC 9525 matching, which is not built. |
 | `ACCEPT-ALL` | 10 | Core run only: a bad signature or an unsupported key or curve (DSA root, P-192 root, explicit curve) that the accept-all verifier cannot see; the real run agrees with limbo. |
 
-The 4 `S` divergences are the `EMAIL-MAILBOX` ones; the other 46 real divergences are `F` testcases that certpath accepts.
+The 4 `S` divergences are the `EMAIL-MAILBOX` ones; the other 44 real divergences are `F` testcases that certpath accepts.
+**Resolved by the IDNA2008 work (2026-12-05), not by changing a rule to fit a case:** `webpki::cn::punycode-not-in-san` (`xn--n3h.com`) and
+`webpki::cn::utf8-vs-punycode-mismatch` (`xn--test--wg5h0h.com`) were two of the nine `CN-PROFILE` rows; the peer name of each is an
+`xn--` label that is no valid A-label under IDNA2008 (RFC 5891 5.4, `docs/notes/idna.md`: the first decodes to U+2603, which is DISALLOWED), so
+`hostname::verify` now refuses the reference identifier (`Error::InvalidReference`) and the answer agrees with limbo's expectation. The
+agreement comes from the A-label check, not from the CN profile rule, which certpath still does not apply.
 **Resolved by the host name work (2026-12-04), not by changing a rule to fit a case:** `MAILBOX-SYNTAX` (`rfc5280::nc::nc-permits-invalid-email-san`,
 `invalid@address@example.com` under a permitted `example.com`) agrees now that an `rfc822Name` must be a `Mailbox` of RFC 5321
 4.1.2 (`ROADMAP.md` M6, `nameconstraints::rfc822_name_must_be_a_syntactically_valid_mailbox`; the answer is `NameMalformed` at
@@ -137,12 +142,12 @@ name alone) go through it, and a testcase limbo expects to succeed must match. D
 
 | Class | n | What limbo expects, and why certpath answers otherwise |
 |---|---|---|
-| `CN-PROFILE` | 9 | The nine `webpki::cn` testcases: the Subject CN is malformed or is not a character-for-character copy of a SAN entry (CA/Browser Forum BR 7.1.4.3), while the SAN holds the expected name. RFC 9525 section 2 paragraphs 9 and 10 (read, `docs/notes/hostname.md`) say the CN identifies nothing, so certpath never reads it; the rule is a profile rule, not a name match. |
+| `CN-PROFILE` | 7 | The seven `webpki::cn` testcases (of nine; see below for the other two): the Subject CN is malformed or is not a character-for-character copy of a SAN entry (CA/Browser Forum BR 7.1.4.3), while the SAN holds the expected name. RFC 9525 section 2 paragraphs 9 and 10 (read, `docs/notes/hostname.md`) say the CN identifies nothing, so certpath never reads it; the rule is a profile rule, not a name match. |
 | `PROFILE` | 1 | `webpki::san::san-critical-with-nonempty-subject`: a critical `subjectAltName` with a non-empty subject (the same BR profile rule as `rfc5280::san::noncritical-with-empty-subject`). |
 
 The other 15 agree: wildcard in the left-most label, embedded and non-left-most wildcards, a wildcard across labels, an emoji and a U-label
 as presented names (refused), IP and DNS mismatches, a missing SAN and a bare `*` or `*` over a TLD. The full corpus (9,763 testcases, `CERTPATH_LIMBO_DIR` pointing at an extract made
-without `--sample`) gives the same 60 and 10 divergences. Mutants: `docs/notes/mutations-conformance.md`.
+without `--sample`) gave the same 60 and 10 divergences when it was run (2026-12-04; not re-run after the IDNA2008 work, which removes the two rows named above from both counts). Mutants: `docs/notes/mutations-conformance.md`.
 
 ## Wycheproof
 

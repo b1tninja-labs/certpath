@@ -2,7 +2,8 @@
 
 Read: RFC 5280 sections 7.1, 7.2, 7.3, 7.5; RFC 9549 sections 2.2 to 2.5; RFC 4518 sections 2 to 2.6.3 and Appendix A in full
 (2026-12-04, with its five verified errata); RFC 3454 sections 3, 4 and Tables A.1, B.1, B.2, B.3, C.3, C.4, C.5, C.8 (from the
-RFC Editor text in the primarysource mirror, which the generator parses). Not read: RFC 5280 7.4 (IRIs), RFC 3986.
+RFC Editor text in the primarysource mirror, which the generator parses). RFC 5280 7.4 (IRIs), RFC 3986 and RFC 3987 were read on
+2026-12-05 for the URI work, with the IDNA2008 documents: `idna.md`.
 
 ## What section 7.1 requires
 
@@ -28,10 +29,14 @@ compression apply), so even that is a row.
 ## Domain names and email (RFC 9549 replaces 5280 7.2 and 7.5, amends 7.3 and 4.2.1.10)
 
 - dNSName: case-insensitive exact match of the whole name for equality, label by label for constraints; names are stored as
-  A-labels; no conversion is performed by this crate (D9).
+  A-labels. Every `xn--` label must be a valid A-label (IDNA2008, `names::idna::is_a_label`), else the name is malformed under
+  name constraints (2026-12-05, `idna.md`); the conversion of a U-label is the caller's, with `idna::domain_to_ascii` or
+  `hostname::Reference::DnsU` (D9).
 - rfc822Name: local-part exact, host-part case-insensitive ASCII; an internationalized local part goes in
   SmtpUTF8Mailbox (RFC 9598, not read); the particular-mailbox constraint form is removed by RFC 9549 2.2.
-- domainComponent: label conversion to A-label, case-insensitive match.
+- domainComponent: label conversion to A-label, case-insensitive match. Built 2026-12-05 (`idna::domain_component_eq`): a
+  non-ASCII value is a U-label and is converted by IDNA2008, an `xn--` value must be a valid A-label, and a value that is
+  neither is `NameError::Malformed` (it was `Unsupported`); other ASCII values keep the plain case-insensitive comparison.
 - RFC 6818 section 5 also amends 7.3; its text was not read and the interaction with RFC 9549 section 2.4 is unverified.
 
 ## Built (2026-12-04): `src/names/prep.rs`, `src/names/unidata.rs`, `tools/gen_unidata.py`

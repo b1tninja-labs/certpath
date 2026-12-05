@@ -134,10 +134,15 @@ fn domain_component_compares_case_insensitively() {
         names::dn_matches(n(&dc(IA5, " a")), n(&dc(IA5, "a"))),
         Ok(false)
     );
-    // Non-ASCII labels (a U-label) are not converted: unsupported unless identical.
+    // A non-ASCII label is a U-label and is held as an A-label (RFC 9549 2.4, `names::idna`): it equals its A-label,
+    // whatever the case of that, and an upper-case U-label is no IDNA2008 label (no mapping): malformed, not a mismatch.
+    assert_eq!(
+        names::dn_matches(n(&dc(UTF8, "b\u{fc}cher")), n(&dc(IA5, "XN--bcher-kva"))),
+        Ok(true)
+    );
     assert_eq!(
         names::dn_matches(n(&dc(UTF8, "b\u{fc}cher")), n(&dc(UTF8, "B\u{dc}CHER"))),
-        Err(NameError::Unsupported)
+        Err(NameError::Malformed)
     );
 }
 
@@ -215,12 +220,10 @@ fn attribute_values_are_prepared_as_stored_values() {
         eq(&cn_of(TELETEX, "\u{e9}"), &u("\u{e9}")),
         Err(NameError::Unsupported)
     );
-    // domainComponent stays an ASCII label comparison (RFC 5280 7.3).
+    // domainComponent is a label comparison on A-labels (RFC 5280 7.3, RFC 9549 2.4): a U-label that is not valid
+    // IDNA2008 (here an upper-case one) is malformed.
     let dc = |s: &str| name(&[attr(DC, UTF8, s)]);
-    assert_eq!(
-        eq(&dc("\u{e4}"), &dc("\u{c4}")),
-        Err(NameError::Unsupported)
-    );
+    assert_eq!(eq(&dc("\u{e4}"), &dc("\u{c4}")), Err(NameError::Malformed));
 }
 
 #[test]

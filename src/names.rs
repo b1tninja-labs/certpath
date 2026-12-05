@@ -18,9 +18,12 @@
 //! `NumericString`, still needs a mapping this crate does not apply: two such values match when their encodings are
 //! identical and are otherwise a [`NameError::Unsupported`], never a mismatch.
 
+pub mod idna;
+mod idna_data;
 pub mod prep;
 pub mod transcode;
 mod unidata;
+pub mod uri;
 
 use alloc::borrow::Cow;
 use alloc::string::String;
@@ -161,11 +164,9 @@ fn values_match(
         let (x, y) = (&*left, &*right);
         if oid_is_dc {
             // RFC 5280 7.3: a case-insensitive exact match of the ASCII label, not the DirectoryString rule.
-            return if x.is_ascii() && y.is_ascii() {
-                Ok(x.eq_ignore_ascii_case(y))
-            } else {
-                Err(NameError::Unsupported)
-            };
+            // RFC 9549 2.4: a label of an IDN is held as an A-label; a U-label is converted, an `xn--` label must be
+            // a valid A-label, and anything else that is not valid IDNA2008 is malformed (never a mismatch).
+            return idna::domain_component_eq(x, y).map_err(|_| NameError::Malformed);
         }
         return Ok(prepared(av, x)? == prepared(bv, y)?);
     }

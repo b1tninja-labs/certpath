@@ -20,8 +20,13 @@ Line ranges are in `docs/sources.md`. Not read: RFC 9525 sections 1, 3, 5, 8 to 
   every other subject RDN are never read (2 paragraphs 9 and 10): `verify` looks at the `subjectAltName` and nothing else, so a
   certificate without one is `Error::NoSubjectAltName`.
 - DNS match (6.3 paragraphs 2 and 3): label by label, case-insensitive ASCII, A-labels only (2 paragraph 2: "any characters
-  outside the range described in US-ASCII are prohibited"). A reference containing a U-label is `Error::InvalidReference`;
-  this crate converts no label (`ROADMAP.md` D9) and does not check that an `xn--` label is valid Punycode.
+  outside the range described in US-ASCII are prohibited"). A reference containing a U-label is `Error::InvalidReference`
+  (`Reference::Dns` converts nothing); `Reference::DnsU` takes a name that may hold U-labels and converts it to A-labels by
+  IDNA2008 first (`names::idna::domain_to_ascii`, no mapping, the strict validity test; `idna.md`), as 6.3 paragraph 3 asks, and
+  a name that does not convert is `InvalidReference` too. **Every `xn--` label**, in a reference or in a presented identifier,
+  must be a valid A-label (it decodes, the U-label is valid IDNA2008, and it encodes back to the same label); a fake one is an
+  invalid reference, or an invalid presented identifier that is ignored. The former deviation D9 is closed for `DnsU`
+  (`ROADMAP.md` D9).
 - Wildcards (6.3 paragraphs 4 to 7): only a presented identifier, only when `Options::wildcards` is set (the paragraph applies
   "if the technology specification supports wildcards"; there is no default), one `*`, exactly the whole left-most label, matches
   exactly one label of the reference. A presented identifier that does not meet this is invalid and ignored (paragraph 6), which
@@ -33,7 +38,9 @@ Line ranges are in `docs/sources.md`. Not read: RFC 9525 sections 1, 3, 5, 8 to 
   (1.3.6.1.5.5.7.8.7, from RFC 4985 section 2 and its Appendix A.1) holding one `IA5String`; the service matches case-insensitively
   (6.5 paragraph 3), the underscore is part of it, and it combines only with its own domain (6.5 paragraph 2).
 - URI-ID (6.2 paragraph 3, 6.5 paragraph 4, 7.2 paragraph 1): scheme (case-insensitive) and the `reg-name` host; any other part is
-  ignored. A presented URI with no scheme or no host that is a name is "not a valid URI-ID and MUST be ignored".
+  ignored. A host with percent-encodings is normalized as RFC 5280 7.4 asks (unreserved octets decoded, percent-encoded UTF-8
+  converted to A-labels by IDNA2008: `names::uri::normalize_host`); `Reference::UriU` is an IRI mapped to a URI first
+  (RFC 3987 3.1). A presented URI with no scheme or no host that is a name is "not a valid URI-ID and MUST be ignored".
 - Outcome (6.6 paragraph 1): `Ok(Matched { index, reference })`, the matched reference identifier. No match is `Error::Mismatch`;
   no option accepts a mismatch (6.6 paragraph 3: the check must not be disabled by default; there is no switch at all).
 - A DNS-ID reference never matches an SRV or URI entry, and the reverse (6.1.2 paragraph 4: a DNS-ID presented "lacks the
@@ -62,7 +69,7 @@ there is no `subjectAltName`; certpath does neither. Everything else of the 19 c
 
 ## Not done
 
-Public-suffix checks, IDNA conversion and validity checking of Punycode, SRV-ID built from an IP address (6.4 paragraph 3: the
+Public-suffix checks, SRV-ID built from an IP address (6.4 paragraph 3: the
 RFC does not specify it), URI-IDs with an IP host (6.4 paragraph 2: "a URI that contains an IP address might be matched against an
 IP-ID in place of a URI-ID by some lenient clients"; the caller builds an IP-ID instead), the text forms of IP addresses, and
 matching the `XmppAddr` and other application-specific identifiers (4.1 paragraph 2, item 6: out of scope of RFC 9525).

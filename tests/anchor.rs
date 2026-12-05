@@ -3,7 +3,7 @@ mod common;
 
 use certpath::{AssumeNotRevoked, Inputs, Reason, Step, TrustAnchor, validate};
 use common::{
-    AcceptAll, Builder, T2027, anchor_from_parts, anchor_of, cn, ext, fixture, key_usage, run,
+    AcceptAll, Builder, T2027, anchor_from_parts, anchor_of, cn, ext, fixture, key_usage, run, seq,
     table_for,
 };
 use x509kit::Policy;
@@ -96,9 +96,52 @@ fn anchor_certificate_constraints_are_not_applied_by_default() {
     let _: TrustAnchor<'_> = anchor;
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// RFC 5280 6.2 paragraph 3: constraints in an anchor certificate are free to ignore. The default ignores them; the
+/// opt-in maps them into the initial inputs (RFC 5937 3.2), so the result equals the same inputs written by hand.
+/// The mappings one by one are in `tests/anchor_constraints.rs`.
 #[test]
-#[ignore = "not implemented: anchor certificate extensions are inputs only when mapped"]
 fn anchor_certificate_extensions_are_inputs_only_when_mapped() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let nc = |permitted: &str| {
+        let subtree = seq(&[&common::tlv(0x82, permitted.as_bytes())]);
+        ext(&[2, 5, 29, 30], true, &seq(&[&common::tlv(0xa0, &subtree)]))
+    };
+    let san = |name: &str| {
+        ext(
+            &[2, 5, 29, 17],
+            false,
+            &seq(&[&common::tlv(0x82, name.as_bytes())]),
+        )
+    };
+    let root = Builder::new("Root", "Root", 1)
+        .ca(None)
+        .with(nc("example.com"))
+        .build();
+    let int = Builder::new("Root", "Int", 2).ca(None).build();
+    let leaf = Builder::new("Int", "Leaf", 3)
+        .with(san("www.example.net"))
+        .build();
+    let anchor = anchor_of(&root);
+    let go = |inputs: &Inputs<'_>| {
+        validate(
+            &[&int, &leaf],
+            &anchor,
+            inputs,
+            &AcceptAll,
+            &AssumeNotRevoked,
+        )
+        .map(|_| ())
+        .map_err(|e| (e.step, e.index, e.reason))
+    };
+    // Default: the anchor's name constraints are not applied.
+    assert_eq!(go(&Inputs::new(T2027)), Ok(()));
+    // Opt in: they are, as the initial permitted subtrees.
+    let mut on = Inputs::new(T2027);
+    on.anchor_constraints = certpath::AnchorConstraints::Enforce;
+    let refused = Err((Step::NameConstraints, 1, Reason::NameNotPermitted));
+    assert_eq!(go(&on), refused);
+    // The same inputs by hand, with the anchor ignored, give the same answer: nothing is hidden state.
+    let permitted = [x509kit::GeneralName::DnsName("example.com")];
+    let mut by_hand = Inputs::new(T2027);
+    by_hand.names.initial_permitted_subtrees = &permitted;
+    assert_eq!(go(&by_hand), refused);
 }

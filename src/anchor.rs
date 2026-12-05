@@ -9,18 +9,26 @@ use x509kit::{Name, SubjectPublicKeyInfo};
 /// a caller holding the four bare values encodes the SPKI once and decodes it with
 /// [`x509kit::SubjectPublicKeyInfo::decode`]. An anchor taken from a certificate uses nothing but its subject
 /// and key: its signature, validity and extensions are not examined, and any constraints it carries are not
-/// applied (RFC 5280 6.2 paragraph 3, RFC 6818 4; mapping them into the inputs is opt-in and not built).
+/// applied (RFC 5280 6.2 paragraph 3, RFC 6818 4) unless the caller sets
+/// [`crate::inputs::AnchorConstraints::Enforce`] in the [`crate::Inputs`] (RFC 5937 3.2, which maps them into the
+/// initial inputs).
 #[derive(Clone, Copy, Debug)]
 pub struct TrustAnchor<'a> {
     pub(crate) name: Name<'a>,
     pub(crate) key: SubjectPublicKeyInfo<'a>,
+    /// The certificate the anchor was taken from, when it was: the source of the constraints that are opt-in.
+    pub(crate) certificate: Option<CertView<'a>>,
 }
 
 impl<'a> TrustAnchor<'a> {
     /// Anchor information as the caller constructs it: the trusted issuer name and the trusted key.
     #[must_use]
     pub const fn new(name: Name<'a>, key: SubjectPublicKeyInfo<'a>) -> Self {
-        Self { name, key }
+        Self {
+            name,
+            key,
+            certificate: None,
+        }
     }
 
     /// Anchor information from a certificate: its subject is the trusted issuer name and its
@@ -30,7 +38,15 @@ impl<'a> TrustAnchor<'a> {
         Self {
             name: cert.subject(),
             key: cert.spki(),
+            certificate: Some(*cert),
         }
+    }
+
+    /// Whether the anchor was taken from a certificate, whose constraints the caller may opt in to
+    /// ([`crate::inputs::AnchorConstraints`]).
+    #[must_use]
+    pub const fn has_certificate(&self) -> bool {
+        self.certificate.is_some()
     }
 
     /// The trusted issuer name.

@@ -67,4 +67,6 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `mutations-hostname.md` | the mutants run against the hostname tests, and what each did |
 | `mutations-prep.md` | the mutants run against the string preparation and the DN comparison, and what each did |
 | `mutations-conformance.md` | the mutants run against the conformance tests (Appendix C, x509-limbo, Wycheproof, the sweep), and what each did |
+| `anchor-constraints.md` | RFC 5937 as the opt-in mapping of an anchor certificate's constraints into the initial inputs |
+| `mutations-inputs.md` | the mutants run against the initial inputs, the anchor mapping, the step order, SmtpUTF8Mailbox, the cost bound and the hostile names |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

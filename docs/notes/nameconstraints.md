@@ -23,10 +23,11 @@ Read: RFC 5280 4.2.1.10 in full, 6.1.1 (h), (i), 6.1.2 (b), (c), 6.1.3 (b), (c),
 ## Choices and gaps
 
 - Non-contiguous masks: the RFC does not say. certpath rejects them as malformed (row, project choice).
-- SmtpUTF8Mailbox constraints wait for RFC 9598 section 3 to be read.
+- SmtpUTF8Mailbox: RFC 9598 3, 5 and 6 are read (2026-12-04). A name of that `otherName` type (`id-on` 9, `1.3.6.1.5.5.7.8.9`) is tested against the **rfc822Name** constraints by its domain part, the local part stripped (RFC 9598 6 paragraph 3): host form, domain form, excluded wins. The domain must be LDH with A-labels (a U-label is malformed); case is folded by the host comparison. A value that is not a UTF8String mailbox is malformed once an email constraint applies. A *constraint* on the otherName itself is still an unsupported form, and refuses every otherName name, an SmtpUTF8Mailbox included. The crate does not check that the local part is non-ASCII (RFC 9598 3 paragraph 5 is the CA's).
+- A domain name text, in a name or in a constraint, has labels of at most 63 octets and a total of at most 253 (RFC 1035 2.3.4, 3.1); a longer one is malformed, as an empty label is.
 - IP address families that differ never match.
-- The `permitted`/`excluded` cost is quadratic in names times subtrees; `robustness` bounds it.
-- Name constraints on the trust anchor are not applied unless mapped by the caller (RFC 6818 section 4 text).
+- The cost is names times subtrees, and the product of two sets when a constraint is folded in: a counted budget (`DEFAULT_WORK_LIMIT`, `Inputs::name_work_limit`) is spent by every test and fold across the whole path and refuses the path with `NameConstraintLimit` when it runs out. A permitted pass charges one unit for the name and one for each subtree (the worst case, not the position of the match), an excluded pass likewise, a directory name additionally its RDN count for each subtree, a fold twice the product. `tests/costbound.rs` pins the accounting; `robustness::name_constraint_work_is_bounded` runs thousands of names against 512 subtrees.
+- Name constraints on the trust anchor are not applied unless the caller opts in (`AnchorConstraints::Enforce`, `anchor-constraints.md`).
 
 ## Built (2026-12-04, `src/name_constraints.rs`)
 
@@ -86,8 +87,9 @@ robustness row `robustness::name_constraint_work_is_bounded` (names times subtre
   refused, whatever its type-id, since the semantics of the constraint are not defined here.
 - A constraint of a *supported* type with a syntax outside the rules above is refused when the extension is processed
   (6.1.4 (g)), not when a name of that type appears.
-- The initial permitted and excluded inputs (6.1.1 (h), (i)) have a state constructor (`with_initial`, `permit_nothing`);
-  carrying them in `Inputs` is the open row `inputs::initial_subtree_inputs`.
+- The initial permitted and excluded inputs (6.1.1 (h), (i)) are `Inputs::names` (`NameInputs`: the two base lists and the
+  types whose permitted set is empty), turned into the state by `PathState::initialise` through `with_initial` and
+  `permit_nothing`; a base the matching rules do not define is `Step::Inputs` at position 0. `inputs::initial_subtree_inputs`.
 
 ### Evidence
 

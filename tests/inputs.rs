@@ -3,9 +3,15 @@ mod common;
 #[path = "support/polcerts.rs"]
 mod polcerts;
 
+#[path = "support/pathkit.rs"]
+mod pathkit;
+
+use certpath::name_constraints::NameKind;
 use certpath::policy::{PolicyLimits, UserPolicySet};
-use certpath::{AssumeNotRevoked, Inputs, Reason, Step, validate};
-use common::{AcceptAll, T2027, anchor_of, fixture, run, table_for};
+use certpath::{AssumeNotRevoked, Inputs, PathState, Reason, Step, validate};
+use common::{AcceptAll, T2027, anchor_of, cn, fixture, run, table_for};
+use pathkit::{chain, check, dns, ip, mail};
+use x509kit::{GeneralName, Name, Policy};
 
 #[test]
 fn path_is_ordered_unique_and_bounded() {
@@ -190,16 +196,216 @@ fn initial_policy_inputs() {
     );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// RFC 5280 6.1.1 (h), (i): the initial permitted and excluded subtrees restrict every certificate of the path, the
+/// empty permitted set of a type refuses every name of the type, and an unusable base is an input error.
 #[test]
-#[ignore = "not implemented: initial subtree inputs"]
 fn initial_subtree_inputs() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let c = chain(
+        &[],
+        &[],
+        &[dns("www.example.com"), mail("a@mail.example.com")],
+    );
+    let run = |inputs: &Inputs<'_>| check(&c, inputs);
+    assert_eq!(run(&Inputs::new(T2027)), Ok(()));
+
+    // (h) a permitted subtree: names of the type outside it are refused at the certificate that carries them.
+    let mut inputs = Inputs::new(T2027);
+    let permitted = [GeneralName::DnsName("example.com")];
+    inputs.names.initial_permitted_subtrees = &permitted;
+    assert_eq!(run(&inputs), Ok(()));
+    let elsewhere = [GeneralName::DnsName("example.net")];
+    inputs.names.initial_permitted_subtrees = &elsewhere;
+    assert_eq!(
+        run(&inputs),
+        Err((Step::NameConstraints, 1, Reason::NameNotPermitted))
+    );
+    // A type with no base stays unrestricted: the mailbox passes while the DNS name is what fails.
+    let mail_only = [GeneralName::Rfc822Name("mail.example.com")];
+    inputs.names.initial_permitted_subtrees = &mail_only;
+    assert_eq!(run(&inputs), Ok(()));
+    let other_host = [GeneralName::Rfc822Name("other.example.org")];
+    inputs.names.initial_permitted_subtrees = &other_host;
+    assert_eq!(
+        run(&inputs),
+        Err((Step::NameConstraints, 1, Reason::NameNotPermitted))
+    );
+
+    // (i) an excluded subtree wins over a permitted one.
+    let mut inputs = Inputs::new(T2027);
+    let excluded = [GeneralName::DnsName("example.com")];
+    inputs.names.initial_excluded_subtrees = &excluded;
+    assert_eq!(
+        run(&inputs),
+        Err((Step::NameConstraints, 1, Reason::NameExcluded))
+    );
+    inputs.names.initial_permitted_subtrees = &permitted;
+    assert_eq!(
+        run(&inputs),
+        Err((Step::NameConstraints, 1, Reason::NameExcluded))
+    );
+    let sibling = [GeneralName::DnsName("example.org")];
+    inputs.names.initial_excluded_subtrees = &sibling;
+    assert_eq!(run(&inputs), Ok(()));
+
+    // 6.1.1 (h): the empty permitted set of a type refuses any name of that type and no other.
+    let mut inputs = Inputs::new(T2027);
+    let kinds = [NameKind::Dns];
+    inputs.names.permit_no_names_of = &kinds;
+    assert_eq!(
+        run(&inputs),
+        Err((Step::NameConstraints, 1, Reason::NameNotPermitted))
+    );
+    let no_dns = chain(&[], &[], &[mail("a@mail.example.com")]);
+    assert_eq!(check(&no_dns, &inputs), Ok(()));
+    let kinds = [NameKind::Email];
+    inputs.names.permit_no_names_of = &kinds;
+    assert_eq!(
+        check(&no_dns, &inputs),
+        Err((Step::NameConstraints, 1, Reason::NameNotPermitted))
+    );
+
+    // The inputs bind the certificate issued by the anchor too: its subject DN is a directoryName.
+    let int_name = cn("Int");
+    let int_dn = Name::decode(&int_name, &Policy::STRICT).unwrap();
+    let mut inputs = Inputs::new(T2027);
+    let dn_excluded = [GeneralName::DirectoryName(int_dn)];
+    inputs.names.initial_excluded_subtrees = &dn_excluded;
+    assert_eq!(
+        run(&inputs),
+        Err((Step::NameConstraints, 0, Reason::NameExcluded))
+    );
+
+    // iPAddress bases are an address and a mask.
+    let v4 = chain(&[], &[], &[ip(&[192, 0, 2, 5])]);
+    let net = [192, 0, 2, 0, 255, 255, 255, 0];
+    let mut inputs = Inputs::new(T2027);
+    let in_net = [GeneralName::IpAddress(&net)];
+    inputs.names.initial_permitted_subtrees = &in_net;
+    assert_eq!(check(&v4, &inputs), Ok(()));
+    let other = [198, 51, 100, 0, 255, 255, 255, 0];
+    let out_net = [GeneralName::IpAddress(&other)];
+    inputs.names.initial_permitted_subtrees = &out_net;
+    assert_eq!(
+        check(&v4, &inputs),
+        Err((Step::NameConstraints, 1, Reason::NameNotPermitted))
+    );
+
+    // A base the matching rules do not define is an input error, before any certificate is read.
+    let mut inputs = Inputs::new(T2027);
+    let leading_dot = [GeneralName::DnsName(".example.com")];
+    inputs.names.initial_permitted_subtrees = &leading_dot;
+    assert_eq!(
+        run(&inputs),
+        Err((Step::Inputs, 0, Reason::NameConstraintUnsupported))
+    );
+    let bad_mask = [10, 0, 0, 0, 255, 0, 255, 0];
+    let non_prefix = [GeneralName::IpAddress(&bad_mask)];
+    inputs.names.initial_permitted_subtrees = &non_prefix;
+    assert_eq!(run(&inputs), Err((Step::Inputs, 0, Reason::NameMalformed)));
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// RFC 5280 6.1.2: one struct holds every state variable, built from the inputs and the anchor.
 #[test]
-#[ignore = "not implemented: state variables are initialised from the inputs"]
 fn state_variables_are_initialised_from_the_inputs() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let c = chain(&[], &[], &[dns("www.example.com")]);
+    let anchor = anchor_of(&c.root);
+    let n = 3;
+    let plain = Inputs::new(T2027);
+    let state = PathState::initialise(n, &anchor, &plain).unwrap();
+    // (d), (e), (f): n + 1 when the initial input is not set, a graph that is not NULL (a) and no restriction (b), (c).
+    let counters = state.policy.counters();
+    assert_eq!(
+        (
+            counters.explicit_policy,
+            counters.policy_mapping,
+            counters.inhibit_any_policy
+        ),
+        (4, 4, 4)
+    );
+    assert!(!state.policy.graph_is_null());
+    assert!(state.name_constraints.is_unconstrained());
+    // (g) to (k): the key and the issuer name are the anchor's, and max_path_length is n.
+    assert_eq!(
+        state.working_key.spki.encoding,
+        anchor.key().encoding,
+        "working_public_key"
+    );
+    assert_eq!(state.working_issuer_name.content(), anchor.name().content());
+    assert_eq!(state.max_path_length, n);
+    assert_eq!(
+        PathState::initialise(7, &anchor, &plain)
+            .unwrap()
+            .max_path_length,
+        7
+    );
+    assert_eq!(
+        PathState::initialise(7, &anchor, &plain)
+            .unwrap()
+            .policy
+            .counters()
+            .explicit_policy,
+        8
+    );
+
+    // Each initial input moves its own variable and no other: 0 when set.
+    let mut inputs = Inputs::new(T2027);
+    inputs.policy.initial_explicit_policy = true;
+    let k = PathState::initialise(n, &anchor, &inputs)
+        .unwrap()
+        .policy
+        .counters();
+    assert_eq!(
+        (k.explicit_policy, k.policy_mapping, k.inhibit_any_policy),
+        (0, 4, 4)
+    );
+    let mut inputs = Inputs::new(T2027);
+    inputs.policy.initial_policy_mapping_inhibit = true;
+    let k = PathState::initialise(n, &anchor, &inputs)
+        .unwrap()
+        .policy
+        .counters();
+    assert_eq!(
+        (k.explicit_policy, k.policy_mapping, k.inhibit_any_policy),
+        (4, 0, 4)
+    );
+    let mut inputs = Inputs::new(T2027);
+    inputs.policy.initial_any_policy_inhibit = true;
+    let k = PathState::initialise(n, &anchor, &inputs)
+        .unwrap()
+        .policy
+        .counters();
+    assert_eq!(
+        (k.explicit_policy, k.policy_mapping, k.inhibit_any_policy),
+        (4, 4, 0)
+    );
+
+    // (b), (c): the initial subtrees are the starting sets; the empty permitted set is present and empty.
+    let mut inputs = Inputs::new(T2027);
+    let permitted = [
+        GeneralName::DnsName("example.com"),
+        GeneralName::DnsName("example.org"),
+    ];
+    let excluded = [GeneralName::Rfc822Name("bad.example.com")];
+    let none = [NameKind::Ip];
+    inputs.names.initial_permitted_subtrees = &permitted;
+    inputs.names.initial_excluded_subtrees = &excluded;
+    inputs.names.permit_no_names_of = &none;
+    let nc = PathState::initialise(n, &anchor, &inputs)
+        .unwrap()
+        .name_constraints;
+    assert_eq!(nc.permitted_count(NameKind::Dns), Some(2));
+    assert_eq!(nc.permitted_count(NameKind::Email), None);
+    assert_eq!(nc.excluded_count(NameKind::Email), 1);
+    assert_eq!(nc.permitted_count(NameKind::Ip), Some(0));
+    assert!(nc.constrains(NameKind::Ip) && !nc.constrains(NameKind::Uri));
+
+    // An anchor built from a bare name and key gives the same variables.
+    let view = certpath::CertView::read(&c.root, &Policy::STRICT).unwrap();
+    let bare = certpath::TrustAnchor::new(view.subject(), view.spki());
+    let from_bare = PathState::initialise(n, &bare, &plain).unwrap();
+    assert_eq!(
+        from_bare.working_key.spki.encoding,
+        state.working_key.spki.encoding
+    );
+    assert_eq!(from_bare.max_path_length, n);
 }

@@ -2,7 +2,11 @@
 //!
 //! An [`Error`] names the section 6 step, the path position and a fixed reason; it carries no input. Position 0 is
 //! the certificate issued by the trust anchor. The first failing certificate and, within it, the first failing step
-//! in the order of 6.1.3 (a) (1) to (4), then 6.1.4 (k), (l), (m), (n), (o) or 6.1.5 (f), is the one reported.
+//! is the one reported, the steps running in this order: 6.1.3 (a) (1) to (4), (b), (c), (d) to (f); for a
+//! certificate before the target 6.1.4 (a), (b), (c) to (f), (g), (h) to (j), (k), (l), (m), (n), (o); for the
+//! target 6.1.5 (c) to (e), (f), the opt-in purpose check, then (a), (b), (g) after the last certificate. Figure 2 of
+//! RFC 5280 draws initialization, then per certificate basic processing and, except for the last, preparation, then
+//! wrap-up.
 
 use core::fmt;
 
@@ -10,10 +14,9 @@ use crate::anchor::TrustAnchor;
 use crate::basic;
 use crate::chain;
 use crate::critical::{self, Position};
-use crate::inputs::Inputs;
-use crate::name_constraints::NameConstraintState;
+use crate::inputs::{Inputs, PathState};
 use crate::names::{self, NameError};
-use crate::policy::{PolicyFailure, PolicyOutput, PolicyState};
+use crate::policy::{PolicyFailure, PolicyOutput};
 use crate::reader::CertView;
 use crate::revocation::{self, RevocationStatus, Status};
 use crate::sig::{self, SignatureRequest, SignatureVerifier, Verdict, WorkingKey};
@@ -187,7 +190,7 @@ fn name_reason(_: NameError) -> Reason {
 pub fn validate<'a>(
     path: &[&'a [u8]],
     anchor: &TrustAnchor<'a>,
-    inputs: &Inputs<'_>,
+    inputs: &Inputs<'a>,
     verifier: &dyn SignatureVerifier,
     revocation: &dyn RevocationStatus,
 ) -> Result<Output<'a>, Error> {
@@ -203,15 +206,14 @@ pub fn validate<'a>(
             return Err(err(Step::Inputs, i, Reason::DuplicateCertificate));
         }
     }
-    // 6.1.2 (a), (d), (e), (f): the policy graph and the three counters.
-    let mut policy = PolicyState::new(n, &inputs.policy, inputs.read_policy)
-        .map_err(|f| err(f.step, 0, f.reason))?;
-    // 6.1.2: working key from the anchor, working issuer name from the anchor, max_path_length is n.
-    let mut key = WorkingKey::from_spki(anchor.key);
-    let mut issuer_name = anchor.name;
-    let mut max_path_length = n;
-    // 6.1.2 (b), (c): no restriction until a certificate imposes one.
-    let mut subtrees = NameConstraintState::new();
+    // 6.1.2: every state variable, from the inputs and the anchor.
+    let PathState {
+        mut policy,
+        name_constraints: mut subtrees,
+        working_key: mut key,
+        working_issuer_name: mut issuer_name,
+        mut max_path_length,
+    } = PathState::initialise(n, anchor, inputs)?;
     for (i, der) in path.iter().enumerate() {
         let last = i + 1 == n;
         let cert = CertView::read(der, &inputs.read_policy)
@@ -255,9 +257,9 @@ pub fn validate<'a>(
                 .check(&cert)
                 .map_err(|r| err(Step::NameConstraints, i, r))?;
         }
-        // 6.1.3 (d) to (f), and for certificates before the target 6.1.4 (a), (b), (h), (i), (j).
+        // 6.1.3 (d) to (f), and for certificates before the target 6.1.4 (a), (b).
         policy
-            .process(&cert, self_issued)
+            .process_basic(&cert, self_issued)
             .map_err(|PolicyFailure { step, reason }| err(step, i, reason))?;
         if last {
             // 6.1.5 (c) to (e), (f).
@@ -272,6 +274,10 @@ pub fn validate<'a>(
             subtrees
                 .apply(&cert)
                 .map_err(|r| err(Step::NameConstraints, i, r))?;
+            // 6.1.4 (h), (i), (j).
+            policy
+                .prepare_counters(&cert, self_issued)
+                .map_err(|PolicyFailure { step, reason }| err(step, i, reason))?;
             // 6.1.4 (k), (l), (m), (n), (o).
             let constraint =
                 basic::intermediate_must_assert_ca(&cert, inputs.accept_v1_v2_intermediates)

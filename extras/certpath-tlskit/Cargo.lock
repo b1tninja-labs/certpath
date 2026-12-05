@@ -10,6 +10,7 @@ version = "0.1.0"
 name = "certpath"
 version = "0.1.0"
 dependencies = [
+ "berkit",
  "x509kit",
 ]
 

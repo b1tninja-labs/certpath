@@ -33,3 +33,11 @@ the sibling by relative path, that it does not name `tlskit` or `berkit`, and th
 `SIBLINGS_TOKEN` (a read-only token for `b1tninja-labs/tlskit`). **The owner creates it; this work created no secret.** Until it
 exists the `extras` job fails at checkout and the other jobs are unaffected. tlskit's own workflows record that its public
 siblings need no token.
+
+## berkit named directly (2026-12-05)
+
+`src/ocsp.rs` walks `OCSPResponse` DER, which x509kit has no public decoder for (its DER helpers are crate-private), so the
+core manifest now names `berkit = { path = "../berkit/crates/berkit" }` beside `x509kit`. It is the same first-party sibling
+x509kit already requires, so no checkout changes. `tests/nostd.rs` allows it and `tests/build.rs` requires the path. The
+extras package is unaffected (it still names only `certpath`, `x509kit`, `tlskit`). A public `x509kit` OCSP decoder would let
+this edge go; that is a request to x509kit's owner, not a patch here.

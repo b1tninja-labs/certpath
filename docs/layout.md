@@ -21,7 +21,7 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
 `inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
-`result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
+`result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `ocsp` (the OCSP response checker; tests `tests/ocsp.rs`), `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
 `hostname` is a stub only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
 
@@ -62,4 +62,6 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |
 | `revocation.md` | CRL checking over caller-supplied CRLs, delta CRLs, the OCSP input records, the choices and gaps |
 | `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |
+| `ocsp.md` | RFC 6960 response checking: `src/ocsp.rs`, the choices and gaps |
+| `mutations-ocsp.md` | the mutants run against the OCSP tests |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

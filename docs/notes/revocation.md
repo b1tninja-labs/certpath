@@ -19,11 +19,9 @@ Certpath fetches nothing: where 6.3.3 (a) says to obtain a newer CRL, the answer
   signed the certificate being checked" (the CA's own CRL); otherwise a path from the same anchor whose last
   certificate is the CRL issuer's (6.3.3 (f)), validated with `validate` at the validation time with the caller's
   verifier and a nested checker over the same CRLs.
-- The OCSP side is an input type only: `OcspRecord` (certificate DER, `good`/`revoked`/`unknown`, `thisUpdate`,
-  optional `nextUpdate`, optional caller `max_age`). Certpath parses no OCSP response and checks no OCSP signature;
-  the caller read the status out of a response it verified. A current `revoked` wins; a current `good` only stands in
-  for a CRL answer that could not be had; an `unknown`, stale or not-yet-valid record is nothing. A plan row records
-  the unbuilt response parsing.
+- The OCSP side is an input type, `OcspRecord`, and (since 2026-12-05) a checker that produces it: `ocsp::check_response` (`docs/notes/ocsp.md`) reads and verifies a response and yields the record. The revocation code takes records as data: `OcspRecord` (certificate DER, `good`/`revoked`/`unknown`, `thisUpdate`,
+  optional `nextUpdate`, optional caller `max_age`). The caller may build a record by hand or get it from `ocsp::check_response`. A current `revoked` wins; a current `good` only stands in
+  for a CRL answer that could not be had; an `unknown`, stale or not-yet-valid record is nothing.
 
 ## What 6.3.3 steps are implemented
 
@@ -77,8 +75,8 @@ mask union. After the certificate's DPs, the assumed DP of paragraph 35 over eve
   cache. A caller with large CRLs should pass only the CRLs for the issuer.
 - **Path validation of the CRL issuer is `validate` only**: 6.3.3 (f) says "the same trust anchor"; the anchor is the one the
   checker was given.
-- **OCSP response parsing and verification** (RFC 6960): not built, a plan row.
-- **Unread**: RFC 5280 5.2.6 (freshestCRL) text and 5.2.7; RFC 6960 beyond 2.2, 4.2.2.1, 4.2.2.2.1.
+- **OCSP response parsing and verification** (RFC 6960): built in `src/ocsp.rs`; its gaps (locally trusted responders, responder revocation checking) are in `docs/notes/ocsp.md`.
+- **Unread**: RFC 5280 5.2.6 (freshestCRL) text and 5.2.7; RFC 6960 4.4.4 to 4.4.9 (the rest is read, `docs/notes/ocsp.md`).
 
 ## Evidence
 

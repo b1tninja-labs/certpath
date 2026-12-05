@@ -8,11 +8,13 @@ license = "Apache-2.0"
 readme = "README.md"
 publish = false # remove once the name is confirmed free: python names.py --crates certpath
 
-# First-party sibling path dependency only, no crates.io dependency of any kind: `x509kit` (the X.509 reader, itself
-# built on berkit) is a sibling checkout at ../x509kit, each of them beside this repository (the portfolio convention,
-# PORTFOLIO.md 2026-12-04; docs/notes/dependencies.md). certpath does not name berkit and does not depend on tlskit:
-# the signature adapter lives in extras/certpath-tlskit, outside this package's dependency graph.
+# First-party sibling path dependencies only, no crates.io dependency of any kind: `x509kit` (the X.509 reader, itself
+# built on berkit) and `berkit` (the DER reader, named directly because the OCSP reader, src/ocsp.rs, walks structures
+# x509kit has no public decoder for) are sibling checkouts at ../x509kit and ../berkit, each of them beside this
+# repository (the portfolio convention, PORTFOLIO.md 2026-12-04; docs/notes/dependencies.md). certpath does not depend
+# on tlskit: the signature adapter lives in extras/certpath-tlskit, outside this package's dependency graph.
 [dependencies]
+berkit = { path = "../berkit/crates/berkit" }
 x509kit = { path = "../x509kit" }
 
 [lints.rust]

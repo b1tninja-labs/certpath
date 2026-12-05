@@ -107,3 +107,26 @@ CRL encoding and decides as `openssl verify` did:
 OpenSSL's `-crl_check_all` also checks the trust anchor's own certificate (depth 2) and so needs the root's CRL at
 time 2028; certpath's anchor is a name and a key and is never checked.
 
+## OCSP responses (Git's OpenSSL 3.5.6 `ocsp`, 2026-12-05)
+
+`tests/data/ocsp/gen_ocsp.sh` (run once in an empty scratch directory outside the repository, at about 06:30 UTC on
+2026-12-05) built with `C:/Program Files/Git/usr/bin/openssl.exe`: an ECDSA P-256 CA (`ca`), a second one (`other`), an
+RSA-2048 CA (`rsaca`), leaves with serials 0x1001 (good), 0x1002 (revoked, keyCompromise), 0x1003 (absent from the index:
+unknown), 0x1004 (RSA), delegated responder certificates (`resp`: id-kp-OCSPSigning and ocsp-nocheck; `resp-nonocheck`;
+`resp-badeku`: serverAuth only; `resp-noeku`; `resp-expired`: valid 2026-01-01 to 2026-02-01; `resp-other`: issued by
+`other`), and 16 responses `r-*.der` by `openssl ocsp -index ... -rsigner ... -rmd sha256`, from requests `req-*.der`
+(SHA-1 and SHA-256 CertID, with and without a nonce, one and two certificates). thisUpdate is the time of the run, so the
+`.der` files are the fixtures; ECDSA is not deterministic. The keys were discarded; nothing is a secret. `oracle.txt` is
+OpenSSL's own verdict and fields for each response (`ocsp -respin -CAfile -verify_other -resp_text`), `requests.txt` its
+reading of each request, including the issuer name and key hashes certpath's tests use as the expected digests.
+
+| Response | OpenSSL | certpath |
+|---|---|---|
+| `r-ca-good`, `r-del-good` (ByName), `r-del-good-bykey`, `-sha256`, `-nononce`, `-revoked`, `-unknown`, `-two`, `r-rsa-good`, `r-other-good` | `Response verify OK`, the status printed | accepted with the same status (`tests/ocsp.rs`, and with real hashes and signatures in `extras/certpath-tlskit/tests/ocsp.rs`) |
+| `r-del-badeku`, `r-del-noeku` | `missing ocspsigning usage` | `ResponderNotAuthorized(NoOcspSigningUsage)` |
+| `r-del-expired` | `certificate has expired` | `ResponderNotAuthorized(Validity)` |
+| `r-del-othercaresp` | `unable to get local issuer certificate` | `ResponderNotAuthorized(NotIssuedByIssuer)` |
+| `r-del-nonocheck` | `Response verify OK` (it would check the responder's revocation) | **differs**: refused (`RevocationUnchecked`) unless `accept_unchecked_responder` |
+| `r-del-good-nonext` | verify OK, no Next Update | `Freshness(NoWindow)`, or accepted with a caller `max_age` |
+
+Not run against a second implementation: there is no third-party peer (`AGENTS.md` invariant 10).

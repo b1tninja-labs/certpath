@@ -23,6 +23,7 @@ pub mod crl;
 pub mod inputs;
 pub mod name_constraints;
 pub mod names;
+pub mod ocsp;
 pub mod policy;
 pub mod reader;
 pub mod result;

@@ -165,9 +165,77 @@ fn ocsp_record_is_current_inside_its_window() {
     assert_eq!(revoked.status_at(t + 1), OcspStatus::Unknown);
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// The end to end of the OCSP row (`ROADMAP.md`): a response made by Git's OpenSSL becomes a record, and the checker
+/// that holds the record revokes the revoked certificate and lets the good one stand in for a missing CRL answer. The
+/// rules themselves are `tests/ocsp.rs`.
 #[test]
-#[ignore = "not implemented: ocsp response parsing and verification"]
 fn ocsp_responses_are_parsed_and_verified() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::ocsp::{DigestProvider, Expected, Issuer, check_response};
+    use certpath::{CrlChecker, CrlSet};
+    use x509kit::HashAlgorithm;
+
+    /// The SHA-1 digests OpenSSL printed for the CA's name and key (`tests/data/ocsp/requests.txt`).
+    struct Printed(Vec<(Vec<u8>, Vec<u8>)>);
+    impl DigestProvider for Printed {
+        fn digest(&self, a: &HashAlgorithm<'_>, data: &[u8], out: &mut [u8; 64]) -> Option<usize> {
+            if !matches!(a, HashAlgorithm::Sha1) {
+                return None;
+            }
+            let (_, d) = self.0.iter().find(|(i, _)| i == data)?;
+            out[..d.len()].copy_from_slice(d);
+            Some(d.len())
+        }
+    }
+    let read = |name: &str| {
+        let path = format!("{}/tests/data/ocsp/{name}.der", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let hex = |s: &str| -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let ca = read("ca");
+    let ca_view = CertView::read(&ca, &x509kit::Policy::STRICT).unwrap();
+    let leaf = read("leaf-good");
+    let leaf_view = CertView::read(&leaf, &x509kit::Policy::STRICT).unwrap();
+    let mut name = vec![
+        0x30,
+        u8::try_from(leaf_view.issuer().content().len()).unwrap(),
+    ];
+    name.extend_from_slice(leaf_view.issuer().content());
+    let digests = Printed(vec![
+        (name, hex("BEAB471A6333BF885E44928A3BD1345823BC04F1")),
+        (
+            ca_view.spki().public_key.data().to_vec(),
+            hex("CB0EF89907B5693C7A7F1E2CF9C68478BB05E862"),
+        ),
+    ]);
+    // 2026-12-06T00:00:00Z: inside the responses' windows (made 2026-12-05, valid seven days).
+    let time = 1_796_515_200;
+    let anchor = anchor_of(&ca);
+    for (cert, resp, revoked) in [
+        ("leaf-good", "r-ca-good", false),
+        ("leaf-revoked", "r-del-revoked", true),
+    ] {
+        let (cert, resp) = (read(cert), read(resp));
+        let expected = Expected::new(&cert, Issuer::from_certificate(&ca_view), time);
+        let verified = check_response(&resp, &expected, &AcceptAll, &digests);
+        let record = verified.unwrap_or_else(|e| panic!("{e:?}")).record;
+        let records = [record];
+        let path: [&[u8]; 1] = [&cert];
+        let inputs = Inputs::new(time);
+        let checker =
+            certpath::CrlChecker::new(&path, anchor, &inputs, &AcceptAll, CrlSet::new(&[]))
+                .with_ocsp(&records);
+        let out = validate(&path, &anchor, &inputs, &AcceptAll, &checker);
+        if revoked {
+            let e = out.expect_err("revoked by the OCSP answer");
+            assert_eq!((e.step, e.reason), (Step::Revocation, Reason::Revoked));
+        } else {
+            assert!(out.is_ok(), "{out:?}");
+        }
+    }
+    let _ = CrlChecker::new;
 }

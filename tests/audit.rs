@@ -193,18 +193,24 @@ fn the_ascii_preparation_table_is_exact_for_every_ascii_octet() {
     assert_eq!(certpath::names::prepare_ascii("\u{80}"), None);
 }
 
+/// `TeletexString`, a string type the crate does not transcode.
+const TELETEX: u8 = 0x14;
+
 #[test]
 fn a_shorter_name_never_compares_its_leading_values_against_a_longer_one() {
     // Mutant: `!=` as `>` in the RDN count test of `dn_matches`. A shorter name against a longer one is a plain
-    // mismatch even when its first value cannot be compared (non-ASCII, different) with the longer name's first.
-    let short = name(&[attr(CN, UTF8, "\u{e9}1")]);
-    let long = name(&[attr(CN, UTF8, "\u{e9}2"), attr(&[2, 5, 4, 10], UTF8, "o")]);
+    // mismatch even when its first value cannot be compared (a TeletexString, different) with the longer name's first.
+    let short = name(&[attr(CN, TELETEX, "\u{e9}1")]);
+    let long = name(&[
+        attr(CN, TELETEX, "\u{e9}2"),
+        attr(&[2, 5, 4, 10], UTF8, "o"),
+    ]);
     let s = x509kit::Name::decode(&short, &x509kit::Policy::STRICT).unwrap();
     let l = x509kit::Name::decode(&long, &x509kit::Policy::STRICT).unwrap();
     assert_eq!(certpath::names::dn_matches(s, l), Ok(false));
     assert_eq!(certpath::names::dn_matches(l, s), Ok(false));
-    // Equal counts do compare, and the unprepared non-ASCII difference is Unsupported.
-    let same_len = name(&[attr(CN, UTF8, "\u{e9}2")]);
+    // Equal counts do compare, and the untranscoded difference is Unsupported.
+    let same_len = name(&[attr(CN, TELETEX, "\u{e9}2")]);
     let q = x509kit::Name::decode(&same_len, &x509kit::Policy::STRICT).unwrap();
     assert_eq!(
         certpath::names::dn_matches(s, q),

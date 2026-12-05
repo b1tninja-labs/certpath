@@ -1,7 +1,8 @@
 # Names (RFC 5280 section 7)
 
-Read: RFC 5280 sections 7.1, 7.2, 7.3, 7.5; RFC 9549 sections 2.2 to 2.5; RFC 4518 `rfc_info` and outline only;
-RFC 3454 `rfc_info` only. Not read: RFC 5280 7.4 (IRIs), RFC 4518 text, RFC 3454 tables, RFC 3986.
+Read: RFC 5280 sections 7.1, 7.2, 7.3, 7.5; RFC 9549 sections 2.2 to 2.5; RFC 4518 sections 2 to 2.6.3 and Appendix A in full
+(2026-12-04, with its five verified errata); RFC 3454 sections 3, 4 and Tables A.1, B.1, B.2, B.3, C.3, C.4, C.5, C.8 (from the
+RFC Editor text in the primarysource mirror, which the generator parses). Not read: RFC 5280 7.4 (IRIs), RFC 3986.
 
 ## What section 7.1 requires
 
@@ -14,6 +15,8 @@ BMPString and UniversalString support is optional. domainComponent compares case
 Erratum 7658 (verified, editorial) fixes a hyperlink to RFC 4518 section 2.6.1.
 
 ## The problem
+
+(As first written; "Built" below answers it.)
 
 Stringprep needs Unicode data (case folding, normalization KC, prohibited and bidi tables). No first-party crate in
 the portfolio holds it and `no_std` without tables cannot compare non-ASCII values. RFC 3454 is OBSOLETE (RFC 7564, in turn
@@ -30,3 +33,71 @@ compression apply), so even that is a row.
   SmtpUTF8Mailbox (RFC 9598, not read); the particular-mailbox constraint form is removed by RFC 9549 2.2.
 - domainComponent: label conversion to A-label, case-insensitive match.
 - RFC 6818 section 5 also amends 7.3; its text was not read and the interaction with RFC 9549 section 2.4 is unverified.
+
+## Built (2026-12-04): `src/names/prep.rs`, `src/names/unidata.rs`, `tools/gen_unidata.py`
+
+### Sources and the choice of Unicode release
+
+`rfc_info`: RFC 4518 is PROPOSED STANDARD, current, 5 verified errata; RFC 3454 is OBSOLETE (RFC 7564, successor RFC 8264), 1
+verified erratum (806, the appendix C format description, no effect) and two held; RFC 5280 is current, updated by
+RFC 10007, 6818, 8398, 8399, 9549, 9598, 9608, 9618 and 9925, none of which changes 7.1. RFC 5280 7.1 still names RFC 4518
+and RFC 3454 B.2, so the RFC 3454 tables are what the row follows.
+
+RFC 4518 section 2 paragraph 4: "The character repertoire of this process is Unicode 3.2." RFC 3454 A.1 is the list of code
+points unassigned in 3.2. The data is therefore **Unicode 3.2.0**, not a newer release: a newer NFKC could not be applied
+consistently with a prohibition list that stops at 3.2. `primarysource` holds no Unicode corpus (`rfc_search` and
+`iso_search` find no UAX #15 or UCD), so the files were downloaded once from unicode.org into a directory of their own
+(`https://www.unicode.org/Public/3.2-Update/`): `UnicodeData-3.2.0.txt` (836989 bytes), `CompositionExclusions-3.2.0.txt`,
+`DerivedNormalizationProps-3.2.0.txt`, plus for checks only `NormalizationTest-3.2.0.txt` and `CaseFolding-3.2.0.txt`. Their
+SHA-256 are in the header of `src/names/unidata.rs` (the first three) and in `oracles.md` (the check-only files). The RFC
+tables are parsed from the text of RFC 3454 and RFC 4518 in the primarysource mirror, whose SHA-256 are recorded in the same
+header.
+
+### What the generator does
+
+`python -I tools/gen_unidata.py --unicode-dir <dir> --rfc3454 <rfc3454.txt> --rfc4518 <rfc4518.txt> --out src/names/unidata.rs`
+(`--check` compares instead of writing). Standard library only. It emits: RFC 3454 A.1, C.3, C.4, C.5, C.8 and B.1 as sorted
+ranges; B.2 (1371 rows, including the rows whose reason is "Additional folding") with a pool for the multi-code-point
+values; RFC 4518 Appendix A (the combining marks, "definitive for the purposes of implementation"); and from UnicodeData the
+canonical combining classes, the full compatibility decompositions (recursive, Hangul left algorithmic) and the primary
+composites. The composition exclusions are computed (listed, singletons, non-starter decompositions) and the generator
+**asserts** the computed set equals `Full_Composition_Exclusion` of `DerivedNormalizationProps-3.2.0.txt`. A FNV-1a checksum of
+all tables is written beside them, and a unit test recomputes it from the statics (a hand edit of a table fails).
+
+### The six steps as built
+
+| Step | Built as | Source |
+|---|---|---|
+| 1 Transcode | none: input is a `&str` (UTF8String) or its ASCII subset (PrintableString); TeletexString transcoding is a local matter (§2.1 ¶4) and is not built | RFC 4518 §2.1 |
+| 2 Map | nothing: U+00AD, 1806, 034F, 180B-180D, FE00-FE0F (erratum 860 corrects the text's `FF00-FE0F`), FFFC, the Cc and Cf list of ¶3, 200B; SPACE: 0009-000D, 0085 and the Zs, Zl, Zp list of ¶4; every other code point folded once by B.2 | §2.2, RFC 5280 7.1 ¶4 |
+| 3 Normalize | NFKC with the 3.2.0 data | §2.3 |
+| 4 Prohibit | A.1, C.8, C.3, C.4, C.5 and U+FFFD, tested on the normalized string; a hit is `PrepError::Prohibited` | §2.4 |
+| 5 Check bidi | nothing ("Bidirectional characters are ignored") | §2.5 |
+| 6 Insignificant space | §2.6.1 for attribute values: a SPACE followed by a combining mark (Appendix A) is not a space | §2.6.1 |
+
+Consequences found while building: the B.2 row for U+037A puts a SPACE (then U+03B9) into the string in step 2, and that
+SPACE takes part in step 6; C.8 is unreachable as a prohibition in this order (U+0340 and U+0341 are canonical singletons
+that step 3 replaces, and the rest of C.8 is mapped to nothing by step 2), and C.5 cannot occur in a `str`; both tables are
+kept because the RFC names them. RFC 3454 B.1 is covered by the lists of 4518 §2.2 (a unit test checks this) and the other
+lists do not overlap B.2 (also checked).
+
+### Wiring (`names::dn_matches`, `dn_within`, `self_issued` and everything that calls them)
+
+`PrintableString` and `UTF8String` values go through `prep::prepare`; `IA5String` stays on `prepare_ascii` (the full
+preparation agrees with it on every pair of ASCII characters, unit test), `domainComponent` keeps the 7.3 comparison, and
+every other string type is unsupported unless byte-identical. Byte-identical encodings still match before any preparation
+(unchanged behaviour). A failed step makes a comparison of non-identical values `NameError::Prohibited` ("Failure in any step
+causes the assertion to evaluate to Undefined", RFC 4518 §2 ¶3): not a match and not a mismatch. In name constraints this is
+`NameMalformed`; the path validator's `name_reason` still reports every `NameError` as `NameComparisonUnsupported`.
+
+### Limits and open points
+
+- Not built: TeletexString, BMPString and UniversalString preparation (optional in 5280 7.1), numericString and
+  telephoneNumber handling (2.6.2, 2.6.3: other matching rules), substring assertion handling (2.6.1 ¶4 on; errata 1757 and
+  1758 concern it), caseExactMatch (no B.2 fold) and the other matching rules of RFC 5280 7.1 ¶2 ("optional").
+- Code points assigned after Unicode 3.2 are prohibited by the RFC and so are Undefined here; see D3 in `ROADMAP.md`.
+- The normalization algorithm (decompose, canonical order, compose, Hangul) is the standard UAX #15 procedure, written here
+  without the annex text (no corpus has it); its evidence is the differential in `oracles.md`, not a reading.
+- Evidence: `src/names/prep/tests.rs`, `tests/names.rs` rows, `docs/notes/oracles.md` (NFKC against Python's Unicode 3.2.0
+  database and the official `NormalizationTest-3.2.0.txt`; tables against Python's `stringprep` and `CaseFolding-3.2.0.txt`),
+  `docs/notes/mutations-prep.md`.

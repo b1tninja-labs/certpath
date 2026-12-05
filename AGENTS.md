@@ -8,7 +8,7 @@ modules.
 
 Status (2026-12-04): the spine plus milestones M1 to M5 in part are built: `validate` runs RFC 5280 6.1.3 (a) and 6.1.4
 (k) to (o), 6.1.5 (f) over a caller-supplied path with the caller's verifier and revocation lookup. Policy processing
-(RFC 9618 graph, `src/policy.rs`) is built. Hostname verification and the Unicode tables for non-ASCII names are not built; `ROADMAP.md` marks
+(RFC 9618 graph, `src/policy.rs`) is built. Hostname verification is not built; the RFC 4518 string preparation for `PrintableString` and `UTF8String` names is (`src/names/prep.rs`, Unicode 3.2.0 data from `tools/gen_unidata.py`); `ROADMAP.md` marks
 exactly which rows are `[ok]`. A path that carries an extension whose processing is not built is refused, never accepted.
 
 The crate is a no-I/O core. The caller supplies the certificates, the trust anchors, the validation time, the policy

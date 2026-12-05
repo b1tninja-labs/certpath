@@ -4,6 +4,9 @@ mod common;
 
 use certpath::names::{self, NameError};
 use common::{CN, DC, IA5, ORG, PRINTABLE, UTF8, attr, name, set};
+
+/// `TeletexString`: a string type RFC 5280 7.1 makes optional and this crate does not transcode.
+const TELETEX: u8 = 0x14;
 use x509kit::{Name, Policy};
 
 fn n(der: &[u8]) -> Name<'_> {
@@ -35,13 +38,19 @@ fn ascii_attribute_values_are_prepared() {
     let a = cn_of(UTF8, "Test  CA");
     let b = cn_of(PRINTABLE, " test ca");
     assert_eq!(names::dn_matches(n(&a), n(&b)), Ok(true));
-    // A non-ASCII value that is not byte-identical is unsupported (never a silent mismatch or match) ...
-    let c = cn_of(UTF8, "Caf\u{e9}");
-    let d = cn_of(UTF8, "CAF\u{c9}");
+    // A value in a string type this crate does not transcode is unsupported when the encodings differ (never a silent
+    // mismatch or match), also against ASCII (a non-ASCII character can fold or normalise to an ASCII one) ...
+    let c = cn_of(TELETEX, "Caf\u{e9}");
+    let d = cn_of(TELETEX, "CAF\u{c9}");
     assert_eq!(names::dn_matches(n(&c), n(&d)), Err(NameError::Unsupported));
-    // ... and also against ASCII (a non-ASCII character can fold or normalise to an ASCII one).
     let e = cn_of(UTF8, "Cafe");
     assert_eq!(names::dn_matches(n(&c), n(&e)), Err(NameError::Unsupported));
+    // ... and an ASCII-only IA5String is prepared as before, a UTF8String holding non-ASCII text is prepared by the
+    // full six steps (`attribute_values_are_prepared_as_stored_values`).
+    assert_eq!(
+        names::dn_matches(n(&cn_of(IA5, "Test CA")), n(&cn_of(UTF8, "TEST  ca"))),
+        Ok(true)
+    );
     // Identical encodings match whatever they hold.
     assert_eq!(names::dn_matches(n(&c), n(&c)), Ok(true));
 }
@@ -146,18 +155,108 @@ fn dn_within_subtree_ignores_trailing_rdns() {
     assert_eq!(names::dn_within(n(&trailing_match), n(&base)), Ok(false));
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: attribute values are prepared as stored values"]
 fn attribute_values_are_prepared_as_stored_values() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use names::prep::{PrepError, prepare};
+    let eq = |x: &[u8], y: &[u8]| names::dn_matches(n(x), n(y));
+    let u = |s: &str| cn_of(UTF8, s);
+    // RFC 4518 2.6.1 paragraph 3, through the public preparation.
+    assert_eq!(prepare("foo bar  "), Ok(" foo  bar ".into()));
+    assert_eq!(prepare(" \t "), Ok("  ".into()));
+    // Step 2 (map) with B.2 folding, step 3 (NFKC): a composed letter against a letter and a combining mark.
+    assert_eq!(eq(&u("Caf\u{e9}"), &u("CAFE\u{301}")), Ok(true));
+    assert_eq!(eq(&u("Caf\u{e9}"), &u("Cafe")), Ok(false));
+    // B.2 maps U+00DF to two letters; U+1E9E CAPITAL SHARP S is unassigned in Unicode 3.2.
+    assert_eq!(eq(&u("Stra\u{df}e"), &u("STRASSE")), Ok(true));
+    assert_eq!(eq(&u("\u{1e9e}"), &u("ss")), Err(NameError::Prohibited));
+    // NFKC: fullwidth letters, a ligature, the Kelvin sign (also a B.2 entry), a Hangul syllable and its jamo.
+    assert_eq!(
+        eq(&u("\u{ff34}\u{ff45}\u{ff53}\u{ff54}"), &u("test")),
+        Ok(true)
+    );
+    assert_eq!(eq(&u("o\u{fb03}ce"), &u("office")), Ok(true));
+    assert_eq!(eq(&u("\u{212a}elvin"), &u("kelvin")), Ok(true));
+    assert_eq!(eq(&u("\u{1112}\u{1161}\u{11ab}"), &u("\u{d55c}")), Ok(true));
+    // Step 2: mapped to nothing (soft hyphen, zero width space, a variation selector), separators to SPACE.
+    assert_eq!(eq(&u("te\u{ad}s\u{200b}t\u{fe0f}"), &u("test")), Ok(true));
+    assert_eq!(eq(&u("a\u{a0}b"), &u("a b")), Ok(true));
+    assert_eq!(eq(&u("a\u{2003}\u{3000}b"), &u("a  b")), Ok(true));
+    // Step 6: leading, trailing and inner space handling, across string types.
+    assert_eq!(
+        eq(&cn_of(PRINTABLE, "  Test   CA "), &u("test ca")),
+        Ok(true)
+    );
+    assert_eq!(eq(&cn_of(PRINTABLE, "ab"), &u("a b")), Ok(false));
+    // Step 4: a prohibited code point (private use, unassigned, a non-character, U+FFFD) makes the comparison
+    // Undefined when the encodings differ, whichever side holds it ...
+    for bad in ["\u{e000}", "\u{221}", "\u{fffe}", "\u{fffd}", "\u{f0000}"] {
+        let v = u(&format!("x{bad}"));
+        assert_eq!(eq(&v, &u("x")), Err(NameError::Prohibited), "{bad:?}");
+        assert_eq!(eq(&u("x"), &v), Err(NameError::Prohibited), "{bad:?}");
+        assert_eq!(prepare(&format!("x{bad}")), Err(PrepError::Prohibited));
+    }
+    // ... while identical encodings keep matching, as before the tables existed (module documentation).
+    assert_eq!(eq(&u("x\u{e000}"), &u("x\u{e000}")), Ok(true));
+    // Step 5: bidirectional characters are ignored, so a right-to-left letter is an ordinary character.
+    assert_eq!(eq(&u("\u{5d0}\u{5d1}"), &u("\u{5d0}\u{5d1}")), Ok(true));
+    assert_eq!(eq(&u("\u{5d0}a"), &u("a\u{5d0}")), Ok(false));
+    // Whole names: the RDN count and order rules are unchanged, and a subtree match uses the same comparison.
+    let full = name(&[attr(ORG, UTF8, "Caf\u{e9}"), attr(CN, UTF8, "Root")]);
+    let same = name(&[attr(ORG, PRINTABLE, "x"), attr(CN, UTF8, "ROOT")]);
+    assert_eq!(eq(&full, &same), Ok(false));
+    let same = name(&[attr(ORG, UTF8, "CAFE\u{301}"), attr(CN, UTF8, "ROOT")]);
+    assert_eq!(eq(&full, &same), Ok(true));
+    let org = name(&[attr(ORG, UTF8, "CAF\u{c9}")]);
+    assert_eq!(names::dn_within(n(&full), n(&org)), Ok(true));
+    assert_eq!(names::self_issued(n(&full), n(&same)), Ok(true));
+    // A value in a type this crate does not transcode stays unsupported unless the encodings are identical.
+    assert_eq!(
+        eq(&cn_of(TELETEX, "\u{e9}"), &u("\u{e9}")),
+        Err(NameError::Unsupported)
+    );
+    // domainComponent stays an ASCII label comparison (RFC 5280 7.3).
+    let dc = |s: &str| name(&[attr(DC, UTF8, s)]);
+    assert_eq!(
+        eq(&dc("\u{e4}"), &dc("\u{c4}")),
+        Err(NameError::Unsupported)
+    );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: stringprep tables have a recorded origin"]
 fn stringprep_tables_have_a_recorded_origin() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let data = include_str!("../src/names/unidata.rs");
+    let header: Vec<&str> = data.lines().take_while(|l| l.starts_with("//!")).collect();
+    let header = header.join("\n");
+    assert!(header.contains("Generated by `tools/gen_unidata.py`"));
+    let sha = |line: &str| {
+        let h = line.split_whitespace().last().unwrap();
+        assert!(
+            h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{line}"
+        );
+    };
+    // The named Unicode release, each input file with its URL and SHA-256, and the two RFC texts.
+    for file in [
+        "UnicodeData-3.2.0.txt",
+        "CompositionExclusions-3.2.0.txt",
+        "DerivedNormalizationProps-3.2.0.txt",
+    ] {
+        let line = header
+            .lines()
+            .find(|l| l.contains(&format!("https://www.unicode.org/Public/3.2-Update/{file}")))
+            .unwrap_or_else(|| panic!("{file} not recorded"));
+        sha(line);
+    }
+    for rfc in ["RFC 3454 (", "RFC 4518 ("] {
+        sha(header.lines().find(|l| l.contains(rfc)).unwrap());
+    }
+    assert!(data.contains("pub const UNICODE_VERSION: &str = \"3.2.0\";"));
+    assert_eq!(names::prep::UNICODE_VERSION, "3.2.0");
+    // The generator and its notes exist (the table checksum itself is checked by the unit tests of `names::prep`).
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(root.join("tools/gen_unidata.py").is_file());
+    let notes = std::fs::read_to_string(root.join("docs/notes/names.md")).unwrap();
+    assert!(notes.contains("gen_unidata.py") && notes.contains("3.2.0"));
 }
 
 #[test]

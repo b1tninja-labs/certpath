@@ -55,9 +55,21 @@ fn issuer_must_equal_the_working_issuer_name() {
         (e.step, e.index, e.reason),
         (Step::IssuerName, 0, Reason::IssuerMismatch)
     );
-    // A name outside the supported comparison subset is a distinct failure, never a match or a mismatch.
-    let u = with_names(
+    // A UTF8String with non-ASCII text is prepared (RFC 4518) and decided: here a mismatch.
+    let decided = with_names(
         name(&[attr(CN, UTF8, "T\u{e9}st")]),
+        name(&[attr(CN, PRINTABLE, "Intermediate")]),
+        2,
+    );
+    let e = run(&[&decided], &anchor, T2027, &AcceptAll).unwrap_err();
+    assert_eq!(
+        (e.step, e.reason),
+        (Step::IssuerName, Reason::IssuerMismatch)
+    );
+    // A name outside the supported comparison subset (a TeletexString) is a distinct failure, never a match or a
+    // mismatch.
+    let u = with_names(
+        name(&[attr(CN, 0x14, "T\u{e9}st")]),
         name(&[attr(CN, PRINTABLE, "Intermediate")]),
         2,
     );

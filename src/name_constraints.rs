@@ -60,7 +60,7 @@ fn reason_of(e: MatchError) -> Reason {
 fn name_reason(e: NameError) -> Reason {
     match e {
         NameError::Unsupported => Reason::NameConstraintUnsupported,
-        NameError::Malformed => Reason::NameMalformed,
+        NameError::Malformed | NameError::Prohibited => Reason::NameMalformed,
     }
 }
 

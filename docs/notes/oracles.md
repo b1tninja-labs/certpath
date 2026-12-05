@@ -107,3 +107,35 @@ CRL encoding and decides as `openssl verify` did:
 OpenSSL's `-crl_check_all` also checks the trust anchor's own certificate (depth 2) and so needs the root's CRL at
 time 2028; certpath's anchor is a name and a key and is never checked.
 
+## Unicode 3.2.0 data and Python's database, for the RFC 4518 preparation (`names::prep`, 2026-12-04)
+
+Run once, outside any test. Python 3.14.3 (`unicodedata` 16.0.0 at module level, **`unicodedata.ucd_3_2_0` at 3.2.0**, the database CPython keeps for its own
+`stringprep`; only the 3.2.0 one is an oracle here, the module-level `normalize` is a newer release and is not used).
+Unicode files from `https://www.unicode.org/Public/3.2-Update/`, SHA-256 as downloaded:
+
+| File | SHA-256 | Use |
+|---|---|---|
+| `UnicodeData-3.2.0.txt` | `5e444028b6e76d96f9dc509609c5e3222bf609056f35e5fcde7e6fb8a58cd446` | generator input |
+| `CompositionExclusions-3.2.0.txt` | `1d3a450d0f39902710df4972ac4a60ec31fbcb54ffd4d53cd812fc1200c732cb` | generator input |
+| `DerivedNormalizationProps-3.2.0.txt` | `bab49295e5f9064213762447224ccd83cea0cced0db5dcfc96f9c8a935ef67ee` | generator cross-check (asserted equal to the computed exclusions) |
+| `NormalizationTest-3.2.0.txt` | `c4513869bb7098d19838be4a1fd5d760843c5804bfe03bd6bbb20623ceb6e57d` | conformance (not committed, 2 MB) |
+| `CaseFolding-3.2.0.txt` | `370f3d1e79a52791c42065946711f4eddb6d9820726afd0e436a3c50360475a9` | check of B.3 / B.2 |
+| `NormalizationCorrections-3.2.0.txt` | `baaf9e087853800dd850f7925420b629b27b686ecf446379a2a3d32bcba2fa35` | read, not used (UnicodeData-3.2.0 already holds the corrected values) |
+
+- **NFKC against `ucd_3_2_0.normalize('NFKC', ...)`** (`tools/nfkc_oracle.py`, committed output `tests/data/nfkc-3.2.0-oracle.tsv`): every
+  code point from U+0000 to U+10FFFF except surrogates, one at a time (4238 change under NFKC, every other is its own
+  NFKC), and 4000 seeded random strings of 1 to 12 characters drawn from the characters that decompose, compose, reorder or are
+  Hangul jamo. All agree (`names::prep::tests::nfkc_agrees_with_the_unicode_3_2_0_oracle`, which reads the committed file).
+- **NFKC against the official conformance file** `NormalizationTest-3.2.0.txt`: all lines, the invariant
+  `c4 == NFKC(c1) == ... == NFKC(c5)`; passes. Run with `CERTPATH_NORMALIZATION_TEST=<path>`; without it the test returns at once.
+- **Tables against Python's `stringprep`** (`in_table_a1`, `c3`, `c4`, `c5`, `c8`), every code point: no difference from the
+  tables parsed from RFC 3454. B.2 is **not** comparable with `stringprep.map_table_b2`, which computes the fold with the
+  running interpreter's `str.lower` (126 differences, all for characters such as Georgian capitals that have lower case only
+  after Unicode 3.2). B.3 equals the C and F lines of `CaseFolding-3.2.0.txt` exactly (838 entries) and B.2 holds every B.3
+  key plus 533 more, as RFC 3454 section 3.2 says (additional characters from the NFKC algorithm).
+- **The lists of RFC 4518 2.2 against `ucd_3_2_0.category`**: the union of paragraphs 1 to 3 and U+200B covers every Cc and Cf code point
+  of Unicode 3.2.0 (196) and nothing else of paragraph 3; the paragraph 4 list is exactly Zs, Zl and Zp (U+200B, which is Cf, is
+  mapped to nothing, as the RFC says). The lists in `src/names/prep.rs` are the RFC's own, tested one by one in `rfc_4518_2_2_map`.
+
+Where certpath differs from RFC 4518 as written: none known; a documented choice is that byte-identical encodings match before
+preparation (`ROADMAP.md` D3). No third-party LDAP or X.509 peer was run (`AGENTS.md` invariant 10).

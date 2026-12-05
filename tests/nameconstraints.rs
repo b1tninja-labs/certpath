@@ -499,9 +499,13 @@ fn directory_name_constrains_subject_and_san() {
         judge(&exclude, &cert(subject("US", "Other", true), &[])),
         Ok(())
     );
-    // A directoryName the comparison cannot decide (non-ASCII text in a differing value) is unsupported, never a pass.
-    let non_ascii = name(&[attr(COUNTRY, PRINTABLE, "US"), attr(ORG, UTF8, "T\u{e9}st")]);
+    // A directoryName the comparison cannot decide (a string type this crate does not transcode, in a differing value) is
+    // unsupported, never a pass.
+    let non_ascii = name(&[attr(COUNTRY, PRINTABLE, "US"), attr(ORG, 0x14, "T\u{e9}st")]);
     assert_eq!(judge(&permit, &cert(non_ascii, &[])), UNSUPPORTED);
+    // A UTF8String is prepared (RFC 4518): the same text in another case and composition is a decided mismatch.
+    let decided = name(&[attr(COUNTRY, PRINTABLE, "US"), attr(ORG, UTF8, "T\u{e9}st")]);
+    assert_eq!(judge(&permit, &cert(decided, &[])), NOT_PERMITTED);
     // The order of the RDNs matters.
     let reversed = name(&[attr(ORG, UTF8, "Test"), attr(COUNTRY, PRINTABLE, "US")]);
     assert_eq!(judge(&permit, &cert(reversed, &[])), NOT_PERMITTED);

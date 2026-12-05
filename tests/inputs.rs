@@ -78,6 +78,21 @@ fn path_is_ordered_unique_and_bounded() {
     );
 }
 
+/// Fails when a source file under `dir` names a time source.
+fn scan_for_clock(dir: &std::path::Path) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            scan_for_clock(&path);
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for word in ["SystemTime", "Instant", "UNIX_EPOCH", "::now("] {
+            assert!(!text.contains(word), "src names {word}");
+        }
+    }
+}
+
 #[test]
 fn time_is_an_input_and_no_clock_is_read() {
     let root = fixture("root");
@@ -100,12 +115,10 @@ fn time_is_an_input_and_no_clock_is_read() {
     );
     // No clock: the library names no time source. (`no_std` already rules `std::time` out; this also rules out a
     // platform crate's clock by name.)
-    for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-        for word in ["SystemTime", "Instant", "UNIX_EPOCH", "::now("] {
-            assert!(!text.contains(word), "src names {word}");
-        }
-    }
+    scan_for_clock(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src"
+    )));
 }
 
 #[test]

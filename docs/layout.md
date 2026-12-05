@@ -5,6 +5,8 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 
 - Library code lives under `src/`, one flat module per file. `lib.rs` holds the crate documentation, the module
   declarations and the re-exports; the crate is `#![no_std]` with `extern crate alloc`.
+- `tools/` holds standard-library Python that is not part of the build: `gen_unidata.py` (regenerates `src/names/unidata.rs`, `--check`
+  verifies it) and `nfkc_oracle.py` (writes `tests/data/nfkc-3.2.0-oracle.tsv`; `docs/notes/oracles.md`).
 - Integration tests live in `tests/`, one file per module with the same name, and use only the public API. Unit tests
   sit beside the code in `#[cfg(test)]` modules (which may use `std`).
 - Lints are configured in the manifest (`[lints]`), not with `#![...]` attributes scattered in files.
@@ -20,7 +22,7 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 ## Modules
 
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
-`inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
+`inputs`, `anchor`, `names` (RFC 4518 preparation; `src/names/prep.rs` and the generated `src/names/unidata.rs`), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
 `result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
 `hostname` is a stub only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
@@ -62,4 +64,5 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |
 | `revocation.md` | CRL checking over caller-supplied CRLs, delta CRLs, the OCSP input records, the choices and gaps |
 | `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |
+| `mutations-prep.md` | the mutants run against the string preparation and the DN comparison, and what each did |
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |

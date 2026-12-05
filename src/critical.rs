@@ -3,8 +3,9 @@
 //! The recognised set is declared once, in [`classify`]. A critical extension outside it fails the path; a
 //! recognised extension whose value does not decode fails the path whatever its criticality; an extension x509kit
 //! could not parse fails the path because its criticality is unknown. The extensions whose processing is **not
-//! built** (policy mappings, policy constraints, inhibit anyPolicy, and name constraints in an intermediate) fail
-//! the path whether critical or not: accepting them unprocessed would make the checks they carry silently absent.
+//! built** (name constraints in an intermediate) fail the path whether critical or not: accepting them unprocessed
+//! would make the checks they carry silently absent. The policy extensions (certificate policies, policy mappings,
+//! policy constraints, inhibit anyPolicy) are processed by [`crate::policy`] and decoded here as well.
 
 use crate::reader::CertView;
 use crate::result::Reason;
@@ -22,8 +23,7 @@ pub enum Position {
 /// How this crate treats an extension OID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
-    /// Recognised and processed (or, for the certificate policies extension, recognised with processing left to
-    /// the policy rows).
+    /// Recognised and processed.
     Processed,
     /// Recognised, but its processing is not built: refused.
     NotBuilt,
@@ -40,13 +40,12 @@ pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, position: Position) -> Clas
         || is(oids::EXT_KEY_USAGE)
         || is(oids::SUBJECT_ALT_NAME)
         || is(oids::CERTIFICATE_POLICIES)
-    {
-        Class::Processed
-    } else if is(oids::POLICY_MAPPINGS)
+        || is(oids::POLICY_MAPPINGS)
         || is(oids::POLICY_CONSTRAINTS)
         || is(oids::INHIBIT_ANY_POLICY)
-        || (is(oids::NAME_CONSTRAINTS) && position == Position::Intermediate)
     {
+        Class::Processed
+    } else if is(oids::NAME_CONSTRAINTS) && position == Position::Intermediate {
         Class::NotBuilt
     } else if is(oids::NAME_CONSTRAINTS) {
         // A target's name constraints constrain nothing: step (g) runs for certificates 1 to n-1 only.

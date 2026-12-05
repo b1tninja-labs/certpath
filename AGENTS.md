@@ -7,8 +7,8 @@ This file takes precedence over `D:\code\AGENTS.md` for work in this project. Re
 modules.
 
 Status (2026-12-04): the spine plus milestones M1 to M5 in part are built: `validate` runs RFC 5280 6.1.3 (a) and 6.1.4
-(k) to (o), 6.1.5 (f) over a caller-supplied path with the caller's verifier and revocation lookup. Policy processing,
-name constraints, hostname verification and the Unicode tables for non-ASCII names are not built; `ROADMAP.md` marks
+(k) to (o), 6.1.5 (f) over a caller-supplied path with the caller's verifier and revocation lookup. Policy processing
+(RFC 9618 graph, `src/policy.rs`) is built. Name constraints, hostname verification and the Unicode tables for non-ASCII names are not built; `ROADMAP.md` marks
 exactly which rows are `[ok]`. A path that carries an extension whose processing is not built is refused, never accepted.
 
 The crate is a no-I/O core. The caller supplies the certificates, the trust anchors, the validation time, the policy

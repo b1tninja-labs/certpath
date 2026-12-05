@@ -12,6 +12,7 @@ use crate::chain;
 use crate::critical::{self, Position};
 use crate::inputs::Inputs;
 use crate::names::{self, NameError};
+use crate::policy::{PolicyFailure, PolicyOutput, PolicyState};
 use crate::reader::CertView;
 use crate::revocation::{RevocationStatus, Status};
 use crate::sig::{self, SignatureRequest, SignatureVerifier, Verdict, WorkingKey};
@@ -45,6 +46,8 @@ pub enum Step {
     Extensions,
     /// The opt-in purpose check on the target.
     Purpose,
+    /// Policy processing: 6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j), 6.1.5 (a), (b), (g) and the outcome.
+    Policy,
 }
 
 /// A fixed reason. No variant carries input.
@@ -57,8 +60,8 @@ pub enum Reason {
     PathTooLong,
     /// The same certificate appears twice in the path.
     DuplicateCertificate,
-    /// `initial-explicit-policy` was requested; policy processing is not built.
-    PolicyProcessingNotBuilt,
+    /// The user-initial-policy-set holds something that is not an object identifier, or holds `anyPolicy`.
+    InvalidPolicyInput,
     /// x509kit refused the certificate.
     Unreadable,
     /// The signature value is not a whole number of octets.
@@ -93,9 +96,19 @@ pub enum Reason {
     UndecodableExtension,
     /// A critical extension is not recognised.
     UnrecognisedCriticalExtension,
-    /// An extension whose processing is not built (policy mappings, policy constraints, inhibit anyPolicy, name
-    /// constraints in an intermediate).
+    /// An extension whose processing is not built (name constraints in an intermediate).
     UnsupportedExtension,
+    /// `explicit_policy` is zero and the `valid_policy_graph` is NULL (6.1.3 (f)), or it is zero and the
+    /// `user_constrained_policy_set` is empty (the outcome paragraph of RFC 9618 5.5).
+    PolicyRequired,
+    /// `anyPolicy` appears as an `issuerDomainPolicy` or a `subjectDomainPolicy` (6.1.4 (a)).
+    PolicyMappingAnyPolicy,
+    /// A policy appears twice in one `certificatePolicies` extension (RFC 5280 4.2.1.4).
+    DuplicatePolicy,
+    /// The policy graph or the work done for it exceeded `PolicyLimits`.
+    PolicyGraphTooLarge,
+    /// The policy steps were called out of order (not producible through [`validate`]).
+    PolicyStepOrder,
     /// The target does not permit the caller's purpose.
     PurposeNotPermitted,
 }
@@ -123,14 +136,16 @@ impl fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
-/// What a successful validation returns (RFC 5280 6.1.6, without the policy tree: policy processing is not
-/// built, so no policy output exists and none is implied).
-#[derive(Clone, Copy, Debug)]
+/// What a successful validation returns (RFC 9618 5.6 in place of RFC 5280 6.1.6): the policy sets, the target's
+/// public key and the path length. The `valid_policy_tree` output is deprecated and not computed.
+#[derive(Clone, Debug)]
 pub struct Output<'a> {
     /// `working_public_key`, its algorithm and parameters after the target: the target's key.
     pub working_key: WorkingKey<'a>,
     /// The number of certificates in the path.
     pub path_len: usize,
+    /// The authority-constrained and user-constrained policy sets and the explicit-policy indicator.
+    pub policy: PolicyOutput<'a>,
 }
 
 const fn err(step: Step, index: usize, reason: Reason) -> Error {
@@ -169,9 +184,9 @@ pub fn validate<'a>(
             return Err(err(Step::Inputs, i, Reason::DuplicateCertificate));
         }
     }
-    if inputs.initial_explicit_policy {
-        return Err(err(Step::Inputs, 0, Reason::PolicyProcessingNotBuilt));
-    }
+    // 6.1.2 (a), (d), (e), (f): the policy graph and the three counters.
+    let mut policy = PolicyState::new(n, &inputs.policy, inputs.read_policy)
+        .map_err(|f| err(f.step, 0, f.reason))?;
     // 6.1.2: working key from the anchor, working issuer name from the anchor, max_path_length is n.
     let mut key = WorkingKey::from_spki(anchor.key);
     let mut issuer_name = anchor.name;
@@ -205,16 +220,23 @@ pub fn validate<'a>(
         {
             return Err(err(Step::IssuerName, i, Reason::IssuerMismatch));
         }
-        // 6.1.3 (b) to (f): name constraints and policy processing are not built; their extensions are refused by
-        // the extension step below.
+        // 6.1.3 (b), (c): name constraints are not built; their extension is refused by the extension step below.
+        // 6.1.3 (d) to (f), and for certificates before the target 6.1.4 (a), (b), (h), (i), (j).
+        let self_issued = if last {
+            false
+        } else {
+            names::self_issued(cert.subject(), cert.issuer())
+                .map_err(|e| err(Step::PathLength, i, name_reason(e)))?
+        };
+        policy
+            .process(&cert, self_issued)
+            .map_err(|PolicyFailure { step, reason }| err(step, i, reason))?;
         if last {
             // 6.1.5 (c) to (e), (f).
             key = key.handoff(cert.spki());
             critical::check(&cert, Position::Target).map_err(|r| err(Step::Extensions, i, r))?;
             usage::check_purpose(&cert, &inputs.purpose).map_err(|r| err(Step::Purpose, i, r))?;
         } else {
-            let self_issued = names::self_issued(cert.subject(), cert.issuer())
-                .map_err(|e| err(Step::PathLength, i, name_reason(e)))?;
             // 6.1.4 (c) to (f).
             issuer_name = cert.subject();
             key = key.handoff(cert.spki());
@@ -230,9 +252,14 @@ pub fn validate<'a>(
                 .map_err(|r| err(Step::Extensions, i, r))?;
         }
     }
+    // 6.1.5 (a), (b), (g) and the outcome paragraph.
+    let policy = policy
+        .finish()
+        .map_err(|PolicyFailure { step, reason }| err(step, n - 1, reason))?;
     Ok(Output {
         working_key: key,
         path_len: n,
+        policy,
     })
 }
 

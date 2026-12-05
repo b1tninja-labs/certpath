@@ -3,7 +3,7 @@
 Status (2026-12-04): **M1 to M5 in part are built.** `ROADMAP.md` holds the rows; the `[ok]` ones each have a test that
 fails when the behaviour regresses (mutation-checked, `docs/notes/robustness.md`). `validate` checks the signature
 through the caller's verifier, the validity period, revocation status from the caller, issuer chaining, basic
-constraints, path length, key usage and critical extensions. Not built: policy processing (M7), name constraints
+constraints, path length, key usage and critical extensions. Policy processing (M7) is built (RFC 9618 graph). Not built: name constraints
 (M6), hostname verification (M9), the Unicode tables for non-ASCII names (D3), limbo and Wycheproof (M10). An extension
 whose processing is not built refuses the path rather than being ignored.
 

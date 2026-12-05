@@ -13,14 +13,15 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 - Dependencies: the core crate has one, `x509kit` by relative path (`../x509kit`, which brings `berkit`), declared in
   `Cargo.toml`; `tlskit` appears only in `extras/certpath-tlskit` (`ROADMAP.md` D1 and D4, `docs/notes/dependencies.md`).
 - `tests/common/mod.rs` is shared test support (a small DER writer for certificates with chosen fields, verifiers that
-  record or decide by table); `tests/support/pkits.rs` is the PKITS harness shared with the extras package;
+  record or decide by table); `tests/support/pkits.rs` is the PKITS harness shared with the extras package; `tests/support/polcerts.rs`
+  builds certificates with policy extensions (`policy`, `reader`, `result` and `robustness` tests);
   `tests/data/chains` holds the OpenSSL-built fixtures with their provenance (`docs/notes/oracles.md`).
 
 ## Modules
 
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
-`inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `basic`, `usage`, `critical` and
-`result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `nameconstraints`, `policy` and
+`inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `basic`, `usage`, `policy`, `critical` and
+`result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `nameconstraints` and
 `hostname` are stubs only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
 

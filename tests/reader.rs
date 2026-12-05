@@ -1,8 +1,17 @@
 //! The certificate view and extension lookup over x509kit.
 mod common;
+#[path = "support/polcerts.rs"]
+mod polcerts;
 
 use certpath::{CertView, LookupError};
-use common::{Builder, ID_BASIC_CONSTRAINTS, basic_constraints, ext, fixture, key_usage};
+use common::{
+    Builder, ID_BASIC_CONSTRAINTS, basic_constraints, ext, fixture, integer, key_usage, oid, seq,
+    tlv,
+};
+use polcerts::{
+    ID_CERT_POLICIES, ID_INHIBIT_ANY, ID_POLICY_CONSTRAINTS, ID_POLICY_MAPPINGS, arcs_of,
+    cpol_infos, cps, pinfo, pmap, unotice,
+};
 use x509kit::extvals::KeyUsageBit;
 use x509kit::{Decoded, GeneralName, Policy, Version, oids};
 
@@ -179,30 +188,162 @@ fn extended_key_usage_decoded() {
     assert!(oids::is(&all[0], oids::KP_SERVER_AUTH));
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: certificate policies decoded"]
 fn certificate_policies_decoded() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // RFC 5280 4.2.1.4: policies in order, qualifiers raw, anyPolicy recognised.
+    let infos = [
+        pinfo("p1", &[cps("http://x"), unotice("n")]),
+        pinfo("any", &[]),
+    ];
+    let der = Builder::new("A", "B", 1)
+        .with(cpol_infos(&infos, true))
+        .build();
+    let v = CertView::read(&der, &Policy::STRICT).unwrap();
+    let Some((critical, Decoded::CertificatePolicies(cp))) =
+        v.decoded(oids::CERTIFICATE_POLICIES).unwrap()
+    else {
+        panic!("certificatePolicies decodes");
+    };
+    assert!(critical);
+    let all: Vec<_> = cp.iter().collect();
+    assert_eq!(all.len(), 2);
+    assert!(oids::is(&all[0].policy_identifier, &arcs_of("p1")));
+    assert!(!oids::is(&all[0].policy_identifier, oids::ANY_POLICY));
+    assert!(oids::is(&all[1].policy_identifier, oids::ANY_POLICY));
+    let q: Vec<_> = all[0].qualifiers().collect();
+    assert_eq!(q.len(), 2);
+    assert!(oids::is(&q[0].id, oids::QT_CPS));
+    assert_eq!(q[0].qualifier, tlv(0x16, b"http://x"));
+    assert!(oids::is(&q[1].id, oids::QT_UNOTICE));
+    assert_eq!(all[1].qualifiers().count(), 0);
+    // An empty list, an empty qualifier list and trailing octets are refused.
+    for bad in [
+        seq(&[]),
+        seq(&[&seq(&[&oid(&arcs_of("p1")), &seq(&[])])]),
+        seq(&[&seq(&[&oid(&arcs_of("p1"))]), &[0x05, 0x00]]),
+    ] {
+        let der = Builder::new("A", "B", 1)
+            .with(ext(ID_CERT_POLICIES, false, &bad))
+            .build();
+        let v = CertView::read(&der, &Policy::STRICT).unwrap();
+        assert_eq!(
+            v.decoded(oids::CERTIFICATE_POLICIES).unwrap_err(),
+            LookupError::Undecodable
+        );
+    }
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: policy mappings decoded"]
 fn policy_mappings_decoded() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // RFC 5280 4.2.1.5: pairs in order, at least one; anyPolicy is the policy step's to refuse, not the decoder's.
+    let der = Builder::new("A", "B", 1)
+        .with(pmap(&[("p1", "p2"), ("p1", "p3"), ("p4", "any")]))
+        .build();
+    let v = CertView::read(&der, &Policy::STRICT).unwrap();
+    let Some((critical, Decoded::PolicyMappings(pm))) = v.decoded(oids::POLICY_MAPPINGS).unwrap()
+    else {
+        panic!("policyMappings decodes");
+    };
+    assert!(critical);
+    let all: Vec<_> = pm.iter().collect();
+    assert_eq!(all.len(), 3);
+    assert!(oids::is(&all[0].issuer_domain_policy, &arcs_of("p1")));
+    assert!(oids::is(&all[1].subject_domain_policy, &arcs_of("p3")));
+    assert!(oids::is(&all[2].subject_domain_policy, oids::ANY_POLICY));
+    for bad in [
+        seq(&[]),
+        seq(&[&seq(&[&oid(&arcs_of("p1"))])]),
+        seq(&[&seq(&[
+            &oid(&arcs_of("p1")),
+            &oid(&arcs_of("p2")),
+            &oid(&arcs_of("p3")),
+        ])]),
+    ] {
+        let der = Builder::new("A", "B", 1)
+            .with(ext(ID_POLICY_MAPPINGS, true, &bad))
+            .build();
+        let v = CertView::read(&der, &Policy::STRICT).unwrap();
+        assert_eq!(
+            v.decoded(oids::POLICY_MAPPINGS).unwrap_err(),
+            LookupError::Undecodable
+        );
+    }
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+fn policy_constraints_of(
+    value: &[u8],
+) -> Result<x509kit::extvals_more::PolicyConstraints, LookupError> {
+    let der = Builder::new("A", "B", 1)
+        .with(ext(ID_POLICY_CONSTRAINTS, true, value))
+        .build();
+    let v = CertView::read(&der, &Policy::STRICT).unwrap();
+    match v.decoded(oids::POLICY_CONSTRAINTS)? {
+        Some((_, Decoded::PolicyConstraints(pc))) => Ok(pc),
+        _ => panic!("policyConstraints present"),
+    }
+}
+
 #[test]
-#[ignore = "not implemented: policy constraints decoded"]
 fn policy_constraints_decoded() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // RFC 4.2.1.11: requireExplicitPolicy [0] and inhibitPolicyMapping [1], each optional, SkipCerts non-negative.
+    let both = policy_constraints_of(&seq(&[&tlv(0x80, &[3]), &tlv(0x81, &[7])])).unwrap();
+    assert_eq!(
+        (both.require_explicit_policy, both.inhibit_policy_mapping),
+        (Some(3), Some(7))
+    );
+    let first = policy_constraints_of(&seq(&[&tlv(0x80, &[0])])).unwrap();
+    assert_eq!(
+        (first.require_explicit_policy, first.inhibit_policy_mapping),
+        (Some(0), None)
+    );
+    let second = policy_constraints_of(&seq(&[&tlv(0x81, &[0])])).unwrap();
+    assert_eq!(
+        (
+            second.require_explicit_policy,
+            second.inhibit_policy_mapping
+        ),
+        (None, Some(0))
+    );
+    // Beyond one octet: 256 needs two.
+    let wide = policy_constraints_of(&seq(&[&tlv(0x80, &[1, 0])])).unwrap();
+    assert_eq!(wide.require_explicit_policy, Some(256));
+    // An empty sequence (4.2.1.11 paragraph 5), a negative value, the wrong order and a wrong tag are refused.
+    for bad in [
+        seq(&[]),
+        seq(&[&tlv(0x80, &[0xff])]),
+        seq(&[&tlv(0x81, &[1]), &tlv(0x80, &[1])]),
+        seq(&[&tlv(0x82, &[1])]),
+    ] {
+        assert_eq!(
+            policy_constraints_of(&bad).unwrap_err(),
+            LookupError::Undecodable
+        );
+    }
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: inhibit any policy decoded"]
 fn inhibit_any_policy_decoded() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // RFC 4.2.1.14: one SkipCerts.
+    let decode = |value: &[u8]| {
+        let der = Builder::new("A", "B", 1)
+            .with(ext(ID_INHIBIT_ANY, true, value))
+            .build();
+        let v = CertView::read(&der, &Policy::STRICT).unwrap();
+        match v.decoded(oids::INHIBIT_ANY_POLICY) {
+            Ok(Some((true, Decoded::InhibitAnyPolicy(ia)))) => Ok(ia.skip_certs),
+            Ok(_) => panic!("inhibitAnyPolicy present and critical"),
+            Err(e) => Err(e),
+        }
+    };
+    assert_eq!(decode(&integer(5)), Ok(5));
+    assert_eq!(decode(&integer(0)), Ok(0));
+    assert_eq!(decode(&tlv(0x02, &[1, 0])), Ok(256));
+    for bad in [tlv(0x02, &[0xff]), seq(&[&integer(1)])] {
+        assert_eq!(decode(&bad), Err(LookupError::Undecodable), "{bad:?}");
+    }
+    // Two integers do not even form one extension value: x509kit leaves the extension unparsed, which fails closed.
+    assert_eq!(
+        decode(&[integer(1), integer(2)].concat()),
+        Err(LookupError::Unparsed)
+    );
 }

@@ -31,6 +31,9 @@ fn recognised_set_is_declared_once() {
         oids::EXT_KEY_USAGE,
         oids::SUBJECT_ALT_NAME,
         oids::CERTIFICATE_POLICIES,
+        oids::POLICY_MAPPINGS,
+        oids::POLICY_CONSTRAINTS,
+        oids::INHIBIT_ANY_POLICY,
     ] {
         assert_eq!(
             class_of(arcs, Position::Intermediate),
@@ -43,15 +46,7 @@ fn recognised_set_is_declared_once() {
             "{arcs:?}"
         );
     }
-    // Recognised but not built: refused in both positions (name constraints only matter in an intermediate).
-    for arcs in [
-        oids::POLICY_MAPPINGS,
-        oids::POLICY_CONSTRAINTS,
-        oids::INHIBIT_ANY_POLICY,
-    ] {
-        assert_eq!(class_of(arcs, Position::Intermediate), Class::NotBuilt);
-        assert_eq!(class_of(arcs, Position::Target), Class::NotBuilt);
-    }
+    // Recognised but not built: refused (name constraints only matter in an intermediate).
     assert_eq!(
         class_of(oids::NAME_CONSTRAINTS, Position::Intermediate),
         Class::NotBuilt
@@ -193,7 +188,8 @@ fn recognised_non_critical_extensions_are_processed() {
         Reason::UndecodableExtension
     );
     // Extensions whose processing is not built are refused whether critical or not: a silent skip would drop the
-    // check they carry. (OpenSSL accepts these two chains; certpath fails closed until M6 and M7 are built.)
+    // check they carry. (OpenSSL accepts this chain unless it is asked to check names; certpath fails closed until
+    // M6 is built.)
     let (root, int, leaf) = (fixture("root"), fixture("int-nc"), fixture("leaf-nc"));
     let a = anchor_of(&root);
     let path: [&[u8]; 2] = [&int, &leaf];
@@ -202,12 +198,14 @@ fn recognised_non_critical_extensions_are_processed() {
         (e.step, e.index, e.reason),
         (Step::Extensions, 0, Reason::UnsupportedExtension)
     );
+    // The policy extensions are processed since M7: a critical policyConstraints with requireExplicitPolicy 0
+    // requires a policy of the certificates below it, and the leaf carries none.
     let (int, leaf) = (fixture("int-pc"), fixture("leaf-pc"));
     let path: [&[u8]; 2] = [&int, &leaf];
     let e = run(&path, &a, T2027, &table_for(&root, &path)).unwrap_err();
     assert_eq!(
         (e.step, e.index, e.reason),
-        (Step::Extensions, 0, Reason::UnsupportedExtension)
+        (Step::Policy, 1, Reason::PolicyRequired)
     );
 }
 

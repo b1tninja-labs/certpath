@@ -1,6 +1,9 @@
 //! The inputs of RFC 5280 6.1.1 that are built: the path, and the time.
 mod common;
+#[path = "support/polcerts.rs"]
+mod polcerts;
 
+use certpath::policy::{PolicyLimits, UserPolicySet};
 use certpath::{AssumeNotRevoked, Inputs, Reason, Step, validate};
 use common::{AcceptAll, T2027, anchor_of, fixture, run, table_for};
 
@@ -58,9 +61,9 @@ fn path_is_ordered_unique_and_bounded() {
         )
         .is_ok()
     );
-    // Policy processing is not built: asking for it is refused, never ignored.
+    // initial-explicit-policy is processed (M7): a path whose certificates carry no policy fails at the first one.
     let mut inputs = Inputs::new(T2027);
-    inputs.initial_explicit_policy = true;
+    inputs.policy.initial_explicit_policy = true;
     let e = validate(
         &[&int, &leaf],
         &anchor,
@@ -69,7 +72,10 @@ fn path_is_ordered_unique_and_bounded() {
         &AssumeNotRevoked,
     )
     .unwrap_err();
-    assert_eq!(e.reason, Reason::PolicyProcessingNotBuilt);
+    assert_eq!(
+        (e.step, e.index, e.reason),
+        (Step::Policy, 0, Reason::PolicyRequired)
+    );
 }
 
 #[test]
@@ -102,11 +108,73 @@ fn time_is_an_input_and_no_clock_is_read() {
     }
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: initial policy inputs"]
 fn initial_policy_inputs() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // RFC 5280 6.1.1 (c), (e), (f), (g): the defaults, and each input changes the outcome of a built path.
+    let d = Inputs::new(T2027).policy;
+    assert_eq!(d.user_initial_policy_set, UserPolicySet::Any);
+    assert!(!d.initial_explicit_policy && !d.initial_policy_mapping_inhibit);
+    assert!(!d.initial_any_policy_inhibit && !d.collect_qualifiers);
+    assert_eq!(d.limits, PolicyLimits::DEFAULT);
+    let anchor_der = polcerts::path_anchor();
+    let anchor = anchor_of(&anchor_der);
+    let run = |exts: [Vec<Vec<u8>>; 2], inputs: &Inputs<'_>| {
+        let certs: Vec<Vec<u8>> = exts
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| polcerts::path_cert(i, 2, e))
+            .collect();
+        let path: Vec<&[u8]> = certs.iter().map(Vec::as_slice).collect();
+        validate(&path, &anchor, inputs, &AcceptAll, &AssumeNotRevoked)
+            .map(|o| o.policy.user_constrained.len())
+            .map_err(|e| (e.step, e.index, e.reason))
+    };
+    let mapped = || {
+        [
+            vec![polcerts::cpol(&["p1"]), polcerts::pmap(&[("p1", "p2")])],
+            vec![polcerts::cpol(&["p2"])],
+        ]
+    };
+    let with_any = || {
+        [
+            vec![polcerts::cpol(&["any"])],
+            vec![polcerts::cpol(&["p1"])],
+        ]
+    };
+    let plain = Inputs::new(T2027);
+    assert_eq!(run(mapped(), &plain), Ok(1));
+    assert_eq!(run(with_any(), &plain), Ok(1));
+    // (c) user-initial-policy-set: a set that does not meet the authority set leaves nothing.
+    let p9 = polcerts::arcs_of("p9");
+    let list: [&[u64]; 1] = [&p9];
+    let mut user = Inputs::new(T2027);
+    user.policy.user_initial_policy_set = UserPolicySet::Set(&list);
+    assert_eq!(run(mapped(), &user), Ok(0));
+    // (f) initial-explicit-policy turns that into a failure at the target.
+    user.policy.initial_explicit_policy = true;
+    assert_eq!(
+        run(mapped(), &user),
+        Err((Step::Policy, 1, Reason::PolicyRequired))
+    );
+    // (e) initial-policy-mapping-inhibit: the mapping is not applied, so the graph is NULL, which an explicit policy
+    // then refuses at the next certificate (6.1.3 (f) runs before the mapping step of the certificate that maps).
+    let mut inhibit_map = Inputs::new(T2027);
+    inhibit_map.policy.initial_policy_mapping_inhibit = true;
+    assert_eq!(run(mapped(), &inhibit_map), Ok(0));
+    inhibit_map.policy.initial_explicit_policy = true;
+    assert_eq!(
+        run(mapped(), &inhibit_map),
+        Err((Step::Policy, 1, Reason::PolicyRequired))
+    );
+    // (g) initial-any-policy-inhibit: anyPolicy in the first certificate is ignored.
+    let mut inhibit_any = Inputs::new(T2027);
+    inhibit_any.policy.initial_any_policy_inhibit = true;
+    assert_eq!(run(with_any(), &inhibit_any), Ok(0));
+    inhibit_any.policy.initial_explicit_policy = true;
+    assert_eq!(
+        run(with_any(), &inhibit_any),
+        Err((Step::Policy, 0, Reason::PolicyRequired))
+    );
 }
 
 /// Stub for the open row that names this test in `ROADMAP.md`.

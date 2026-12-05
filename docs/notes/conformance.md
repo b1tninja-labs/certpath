@@ -24,9 +24,19 @@ None of these is in the repository. Facts below were checked on 2026-12-04 unles
   empirically: the harness expects acceptance and fails if that changes). Result: 47 cases pass with an accept-all
   verifier in the core crate (4.1.2 to 4.1.6, which depend on signatures, and the five unverified 4.5 cases are not run), 49 with real signatures in
   `extras/certpath-tlskit` (RSA 1024, SHA-1, through the adapter's legacy switch). Sections 4.4 and 4.14 and 4.15
-  (CRLs), 4.8 to 4.12 (policy) and 4.13 (name constraints) are not run: revocation data is not parsed here and policy and
-  name constraint processing are not built. The row `conformance::pkits_non_revocation_cases` is `[ok]` for that
+  (CRLs) and 4.13 (name constraints) are not run by this row: revocation data is not parsed here and name constraint
+  processing is not built; 4.8 to 4.12 (policy) are run by the next bullet. The row `conformance::pkits_non_revocation_cases` is `[ok]` for that
   subset; without the corpus the test prints that it skipped and passes, which is why `CERTPATH_PKITS_REQUIRED=1` exists.
+- **PKITS 4.8 to 4.12, policy (M7, 2026-12-04):** `tests/data/pkits_policy_cases.tsv` holds the 86 cases of those sections
+  with the expected result, the certificate stems, the indicators (`explicit`, `mapping_inhibit`, `inhibit_any`) and the
+  initial-policy-set of each, converted by a script (kept outside the repository) from pkix's `pkits_cases.py`, which
+  records PKITS.pdf version 1.0.1 as read by pkix on 2026-11-13. **PKITS.pdf was not read here: the table is second-hand,
+  as for the other sections.** Run with the data zip extracted from pkix's cache (sha256 as above, verified) and an
+  accept-all verifier: all 86 meet the recorded expectation (44 valid, 42 invalid; the rejections are `PolicyRequired` at
+  position 0 (1 case), 1 (11), 2 (9), 3 (11) and 4 (8) and `PolicyMappingAnyPolicy` (2)). No case is skipped and none is
+  known to differ. Not run: these sections with real signatures (the extras package was not extended) and the CRL part
+  of the cases (every case runs with `AssumeNotRevoked`; none of the 42 rejections is CRL-driven, since each is a policy
+  failure). Test: `policy::pkits_policy_sections_4_8_to_4_12`, which prints a skip without `CERTPATH_PKITS_DIR`.
 - PKITS predates RFC 9549 and RFC 9618. An expected result that depends on a name or policy rule changed since must be
   checked against the amended text.
 

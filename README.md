@@ -2,11 +2,12 @@
 
 A first-party Rust RFC 5280 section 6 certification path validator: no I/O, no third-party dependency, built on x509kit; the trust decision inputs (anchors, time, policy) are the caller's.
 
-**Status (2026-12-04): the basic path checks are built; policy and name constraints are not.** `validate` runs RFC 5280
+**Status (2026-12-04): the basic path checks and policy processing are built; name constraints are not.** `validate` runs RFC 5280
 6.1.3 (a) (signature through the caller's verifier, validity at the caller's time, revocation status from the caller,
 issuer chaining by the RFC 5280 7.1 name match) and 6.1.4 (k) to (o) (basic constraints, path length, keyCertSign,
-critical extensions) over a caller-supplied path. Name comparison is complete for ASCII values; other values are
-`Unsupported`. A path with policy mappings, policy constraints, inhibit anyPolicy or (in an intermediate) name
+critical extensions) over a caller-supplied path, and the certificate policy steps of RFC 5280 6.1.2 to 6.1.5 as RFC
+9618 amends them (a valid_policy_graph, with the authority-constrained and user-constrained policy sets in the result). Name comparison is complete for ASCII values; other values are
+`Unsupported`. A path with (in an intermediate) name
 constraints is refused, never accepted unprocessed. `ROADMAP.md` marks which obligations are `[ok]` (each with a test
 that fails when the behaviour regresses) and which are still stubs. The one dependency is the sibling `x509kit`, by
 relative path (`../x509kit`); the `tlskit` signature adapter is the separate package `extras/certpath-tlskit`.

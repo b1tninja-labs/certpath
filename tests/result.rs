@@ -1,5 +1,7 @@
 //! Typed errors, the output and the order the steps run in.
 mod common;
+#[path = "support/polcerts.rs"]
+mod polcerts;
 
 use certpath::{
     AssumeNotRevoked, CertView, Error, Inputs, Reason, RevocationStatus, SignatureRequest,
@@ -134,11 +136,80 @@ fn first_failure_is_reported_in_step_order() {
     assert_eq!((e.step, e.index), (Step::Signature, 1));
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
 #[test]
-#[ignore = "not implemented: success returns policy set and target key"]
 fn success_returns_policy_set_and_target_key() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    // RFC 9618 5.6: the user_constrained_policy_set (with qualifiers if asked) beside the target's key. The path is
+    // built here: p1 and p2 asserted by the CA, p1 mapped to p5, the leaf asserts p5 and p2 (a CPS qualifier on p2).
+    let anchor_der = polcerts::path_anchor();
+    let anchor = anchor_of(&anchor_der);
+    let ca = polcerts::path_cert(
+        0,
+        2,
+        vec![
+            polcerts::cpol_infos(
+                &[
+                    polcerts::pinfo("p1", &[polcerts::cps("ca")]),
+                    polcerts::pinfo("p2", &[]),
+                ],
+                false,
+            ),
+            polcerts::pmap(&[("p1", "p5")]),
+        ],
+    );
+    let leaf = polcerts::path_cert(
+        1,
+        2,
+        vec![polcerts::cpol_infos(
+            &[
+                polcerts::pinfo("p5", &[]),
+                polcerts::pinfo("p2", &[polcerts::cps("leaf")]),
+            ],
+            false,
+        )],
+    );
+    let path: [&[u8]; 2] = [&ca, &leaf];
+    let label = |set: &[certpath::policy::PolicyEntry<'_>]| {
+        set.iter()
+            .map(|e| polcerts::label_of(&e.policy))
+            .collect::<Vec<_>>()
+    };
+    let validate_with = |collect: bool| {
+        let mut inputs = Inputs::new(T2027);
+        inputs.policy.collect_qualifiers = collect;
+        validate(&path, &anchor, &inputs, &AcceptAll, &AssumeNotRevoked).unwrap()
+    };
+    let out = validate_with(false);
+    let target = CertView::read(&leaf, &x509kit::Policy::STRICT).unwrap();
+    assert_eq!(out.working_key.spki.encoding, target.spki().encoding);
+    assert_eq!(out.path_len, 2);
+    assert_eq!(label(&out.policy.authority_constrained), ["p1", "p2"]);
+    assert_eq!(label(&out.policy.user_constrained), ["p1", "p2"]);
+    assert!(!out.policy.explicit_policy_indicator);
+    assert!(
+        out.policy
+            .user_constrained
+            .iter()
+            .all(|e| e.qualifiers.is_empty())
+    );
+    // With the qualifiers asked for: p1 carries its own CPS pointer, p2 its descendant's.
+    let out = validate_with(true);
+    let q = |l: &str| {
+        out.policy
+            .user_constrained
+            .iter()
+            .find(|e| polcerts::label_of(&e.policy) == l)
+            .unwrap()
+            .qualifiers
+            .len()
+    };
+    assert_eq!((q("p1"), q("p2")), (1, 1));
+    // A failure returns no partial output.
+    let mut inputs = Inputs::new(T2027);
+    inputs.policy.initial_explicit_policy = true;
+    let p9 = polcerts::arcs_of("p9");
+    let list: [&[u64]; 1] = [&p9];
+    inputs.policy.user_initial_policy_set = certpath::policy::UserPolicySet::Set(&list);
+    assert!(validate(&path, &anchor, &inputs, &AcceptAll, &AssumeNotRevoked).is_err());
 }
 
 /// Stub for the open row that names this test in `ROADMAP.md`.

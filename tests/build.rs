@@ -40,6 +40,6 @@ fn path_dependencies_resolve_from_a_fresh_checkout() {
             .count();
         assert_eq!(checkouts, jobs, "every job checks out {sibling}");
     }
-    // Only the extras job reads a secret, and only for the private tlskit checkout.
-    assert_eq!(ci.matches("secrets.SIBLINGS_TOKEN").count(), 1);
+    // Every sibling is public: no job reads a secret.
+    assert_eq!(ci.matches("secrets.").count(), 0);
 }

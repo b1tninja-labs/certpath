@@ -1,0 +1,28 @@
+exit: 0
+--- stdout
+certpath validate
+time: 2005-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 0 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+anchor: CN=Example CA,DC=example,DC=com
+path: 1 certificate(s), the one issued by the anchor first
+[0] target
+    subject:   CN=End Entity,DC=example,DC=com
+    issuer:    CN=Example CA,DC=example,DC=com
+    serial:    12
+    validity:  2004-09-15T11:48:21Z .. 2005-03-15T11:48:21Z
+    signature-algorithm: 1.2.840.113549.1.1.5
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        pass
+    key-usage          pass
+    extensions         pass
+policy: explicit-policy-indicator false
+policy: authority-constrained: 0
+policy: user-constrained: 0
+verdict: VALID
+--- stderr

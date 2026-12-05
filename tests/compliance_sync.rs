@@ -8,7 +8,7 @@
 //!   vocabularies, a unique id and a short statement;
 //! - an `ok` row names at least one test, and every test a row names exists as a live `#[test]` (named as in
 //!   `ROADMAP.md`: `module::name` for `tests/<module>.rs`, `certpath-tlskit/<file>::name` for the adapter package,
-//!   `certpath-fetch/<file>::name` for the fetch package);
+//!   `certpath-fetch/<file>::name` for the fetch package, `certpath-cli/<file>::name` for the command line);
 //! - an `open` row names an `#[ignore = "not implemented: ..."]` stub, which is also the first test of an open
 //!   `ROADMAP.md` row;
 //! - `partial`, `open`, `na` and `deviation` rows say why in the note, and a `deviation` names an owner decision
@@ -106,7 +106,7 @@ fn parse(text: &str) -> (Vec<Row>, Vec<String>) {
 /// What the tests directory says about `module::name`: `Some(ignored)` when a `#[test] fn name` exists there.
 fn test_state(test: &str) -> Option<bool> {
     let (module, name) = test.split_once("::")?;
-    let path = ["certpath-tlskit", "certpath-fetch"]
+    let path = ["certpath-tlskit", "certpath-fetch", "certpath-cli"]
         .iter()
         .find_map(|package| {
             module
@@ -391,6 +391,11 @@ fn the_state_lookup_reads_the_attributes_of_the_named_function() {
         Some(false)
     );
     assert_eq!(test_state("certpath-fetch/no_such_file::a"), None);
+    assert_eq!(
+        test_state("certpath-cli/cli::the_four_exit_codes_through_the_real_binary"),
+        Some(false)
+    );
+    assert_eq!(test_state("certpath-cli/no_such_file::a"), None);
     assert_eq!(
         test_state("compliance::oids_at_the_appendix_b_limits_are_handled"),
         Some(false)

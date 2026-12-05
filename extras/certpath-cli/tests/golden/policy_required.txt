@@ -1,0 +1,41 @@
+exit: 1
+--- stdout
+certpath validate
+time: 2027-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 1 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+anchor: CN=certpath Policy Root
+path: 2 certificate(s), the one issued by the anchor first
+[0] intermediate
+    subject:   CN=policy same CA
+    issuer:    CN=certpath Policy Root
+    serial:    0A
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        pass
+    key-usage          pass
+    extensions         pass
+[1] target
+    subject:   CN=policy same leaf
+    issuer:    CN=policy same CA
+    serial:    0B
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             FAIL PolicyRequired
+    basic-constraints  not reached
+    path-length        not reached
+    key-usage          not reached
+    extensions         not reached
+verdict: INVALID step=Policy index=1 reason=PolicyRequired
+--- stderr

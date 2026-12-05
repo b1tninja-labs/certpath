@@ -34,6 +34,10 @@ from that directory. The network half of revocation checking is another, `extras
 `std`, CRL and OCSP fetching, `fetch_and_check`; `docs/notes/fetch.md`): the same three commands, `RUSTDOCFLAGS="-D warnings"
 cargo doc --no-deps` and `cargo +1.85 build`, and the same again with `--features https` (tlskit over the same `TcpStream`).
 Its tests run loopback servers on `std` and reach no network; the one that needs a live OpenSSL responder is `#[ignore]`d.
+The command line is a third extras package, `extras/certpath-cli` (`docs/cli.md`; the binary `certpath`): the same commands plus
+`cargo test --features fetch` and `cargo clippy --all-targets --features fetch -- -D warnings`, and `cargo +1.85 build`; its CI is
+`.github/workflows/ci-cli.yml`. It may name `certpath`, `certpath-tlskit`, `certpath-fetch` (feature `fetch`), `x509kit`, `berkit` and
+`pemkit`, by path (`tests/nostd.rs` checks).
 NIST PKITS runs only with `CERTPATH_PKITS_DIR` set to the extracted corpus (see
 `tests/support/pkits.rs`); `CERTPATH_PKITS_REQUIRED=1` turns a missing corpus into a failure.
 

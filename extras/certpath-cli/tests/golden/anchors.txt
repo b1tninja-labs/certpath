@@ -1,0 +1,7 @@
+exit: 0
+--- stdout
+subject CN=certpath Test Root; self-signed; validity 2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z; key 1.2.840.10045.2.1
+subject CN=certpath RSA Root; self-signed; validity 2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z; key 1.2.840.113549.1.1.1
+subject CN=certpath Test Int ca; issued by another name; validity 2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z; key 1.2.840.10045.2.1
+3 certificate(s)
+--- stderr

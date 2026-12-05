@@ -1,0 +1,57 @@
+exit: 1
+--- stdout
+certpath validate
+time: 2027-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 2 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+anchor: CN=certpath Test Root
+path: 3 certificate(s), the one issued by the anchor first
+[0] intermediate
+    subject:   CN=certpath Test Int ca0
+    issuer:    CN=certpath Test Root
+    serial:    0A
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        pass
+    key-usage          pass
+    extensions         pass
+[1] intermediate
+    subject:   CN=certpath Test Sub
+    issuer:    CN=certpath Test Int ca0
+    serial:    14
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        FAIL PathLengthExceeded
+    key-usage          not reached
+    extensions         not reached
+[2] target
+    subject:   CN=leaf under sub
+    issuer:    CN=certpath Test Sub
+    serial:    20
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          not reached
+    validity           not reached
+    revocation         not reached
+    issuer-name        not reached
+    name-constraints   not reached
+    policy             not reached
+    basic-constraints  not reached
+    path-length        not reached
+    key-usage          not reached
+    extensions         not reached
+verdict: INVALID step=PathLength index=1 reason=PathLengthExceeded
+--- stderr

@@ -1,0 +1,41 @@
+exit: 1
+--- stdout
+certpath validate
+time: 2020-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 1 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+anchor: CN=certpath Test Root
+path: 2 certificate(s), the one issued by the anchor first
+[0] intermediate
+    subject:   CN=certpath Test Int ca
+    issuer:    CN=certpath Test Root
+    serial:    0A
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           FAIL NotYetValid
+    revocation         not reached
+    issuer-name        not reached
+    name-constraints   not reached
+    policy             not reached
+    basic-constraints  not reached
+    path-length        not reached
+    key-usage          not reached
+    extensions         not reached
+[1] target
+    subject:   CN=leaf.example.com
+    issuer:    CN=certpath Test Int ca
+    serial:    1E
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          not reached
+    validity           not reached
+    revocation         not reached
+    issuer-name        not reached
+    name-constraints   not reached
+    policy             not reached
+    basic-constraints  not reached
+    path-length        not reached
+    key-usage          not reached
+    extensions         not reached
+verdict: INVALID step=Validity index=0 reason=NotYetValid
+--- stderr

@@ -79,6 +79,18 @@ validate(&path2, &anchor2, &inputs, &NoCrypto, &checker)?;
 
 Command line: `extras/certpath-cli` builds a `certpath` binary over this crate (`docs/cli.md`).
 
+## Command line
+
+`extras/certpath-cli` builds a `certpath` binary over this crate and the real signature verifier: validate a path from PEM
+or DER files, check a hostname, read CRLs and OCSP responses from files. Exit 0 valid, 1 invalid, 2 usage, 3 cannot decide.
+
+```sh
+cd extras/certpath-cli && cargo build --release
+certpath validate --anchor root.pem --time 2027-01-01T00:00:00Z --hostname www.example.com     --crl int.crl --ocsp leaf.ocsp chain.pem        # chain.pem: the leaf first
+```
+
+`docs/cli.md` has the options, the report and the bounds. It is a detached package; `publish = false` there too.
+
 ## What it will be, and will not be
 
 Will: RFC 5280 section 6.1 over a caller-supplied path, trust anchors and time as inputs, signatures through a

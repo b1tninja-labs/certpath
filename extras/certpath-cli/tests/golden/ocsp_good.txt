@@ -1,0 +1,29 @@
+exit: 0
+--- stdout
+certpath validate
+time: 2026-12-06T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 0 other chain certificate(s), 0 CRL(s), 1 OCSP response(s)
+anchor: CN=OCSP Test CA,O=Test,C=US
+path: 1 certificate(s), the one issued by the anchor first
+[0] target
+    subject:   CN=good.example,O=Test,C=US
+    issuer:    CN=OCSP Test CA,O=Test,C=US
+    serial:    1001
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         pass (not revoked)
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        pass
+    key-usage          pass
+    extensions         pass
+policy: explicit-policy-indicator false
+policy: authority-constrained: 0
+policy: user-constrained: 0
+note: ocsp "r-good.der": accepted for certificate [0]: Good
+verdict: VALID
+--- stderr

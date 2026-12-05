@@ -1,0 +1,44 @@
+[package]
+name = "certpath-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The certpath command line: validate a certificate path from files, with hostname and revocation checks (CRLs and OCSP responses read from files), over the real signature verifier."
+license = "Apache-2.0"
+publish = false
+
+# First-party sibling path dependencies only, no crates.io dependency of any kind. The sibling checkouts sit beside
+# the certpath repository: this package is at certpath/extras/certpath-cli, so x509kit, berkit, pemkit are
+# `../../../x509kit`, `../../../berkit/crates/berkit` and `../../../pemkit`. `[workspace]` below detaches the package
+# from any workspace above it, so the certpath core crate's builds never resolve it (nor tlskit, through the adapter).
+#
+# `fetch` is the one feature, off by default: `--fetch-crl` and `--fetch-ocsp` over certpath-fetch (network).
+[dependencies]
+berkit = { path = "../../../berkit/crates/berkit" }
+certpath = { path = "../.." }
+certpath-tlskit = { path = "../certpath-tlskit" }
+pemkit = { path = "../../../pemkit" }
+x509kit = { path = "../../../x509kit" }
+certpath-fetch = { path = "../certpath-fetch", optional = true }
+
+[features]
+default = []
+fetch = ["dep:certpath-fetch"]
+
+[lib]
+name = "certpath_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "certpath"
+path = "src/main.rs"
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

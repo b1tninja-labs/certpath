@@ -1,0 +1,41 @@
+exit: 1
+--- stdout
+certpath validate
+time: 2027-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 1 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+anchor: CN=NC Root
+path: 2 certificate(s), the one issued by the anchor first
+[0] intermediate
+    subject:   CN=NC CA
+    issuer:    CN=NC Root
+    serial:    02
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        pass
+    key-usage          pass
+    extensions         pass
+[1] target
+    subject:   CN=leaf dns-other,O=Test,C=US
+    issuer:    CN=NC CA
+    serial:    0C
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   FAIL NameNotPermitted
+    policy             not reached
+    basic-constraints  not reached
+    path-length        not reached
+    key-usage          not reached
+    extensions         not reached
+verdict: INVALID step=NameConstraints index=1 reason=NameNotPermitted
+--- stderr

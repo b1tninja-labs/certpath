@@ -193,3 +193,11 @@ current), RFC 9637 (INFORMATIONAL, current, updates RFC 3849). The note `fetch.m
 | RFC 9637 §6 | line 137 (grep) | 3fff::/20, documentation |
 
 **Unread:** RFC 8190 (updates RFC 6890); RFC 9111 (caching); RFC 9110 sections other than those above; RFC 9112 section 9; RFC 4516.
+
+## The command line (`extras/certpath-cli`)
+
+| Document | Used for | State |
+|---|---|---|
+| RFC 3339, Date and Time on the Internet: Timestamps (2002-07, PROPOSED STANDARD, current) | the `--time` argument | **Status** and **Read:** 5.6 (cite: `RFC 3339 §5.6 "Internet Date/Time Format"`), lines 406-462. The command line accepts the ABNF of `date-time` with the lower-case `t` and `z` the NOTE allows, and refuses a leap second (`:60`) and years before 1970; `a space instead of T` (5.6 NOTE) is refused. |
+| RFC 7468, Textual Encodings of PKIX, PKCS, and CMS Structures (2015-04, PROPOSED STANDARD, current) | the PEM files the command reads: labels `CERTIFICATE`, `X509 CRL`, and the `PRIVATE KEY` family it refuses | **Status** only (`rfc_info` 2026-12-05); the grammar and labels were read for `pemkit`, whose reader it uses (`pemkit` `src/label.rs`). `OCSP RESPONSE` is the OpenSSL label and is not an RFC 7468 label. |
+

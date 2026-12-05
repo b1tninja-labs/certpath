@@ -1,0 +1,45 @@
+exit: 1
+--- stdout
+certpath validate
+time: 2027-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 1 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+anchor: CN=certpath Test Root
+path: 2 certificate(s), the one issued by the anchor first
+[0] intermediate
+    subject:   CN=certpath Test Int ca
+    issuer:    CN=certpath Test Root
+    serial:    0A
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        pass
+    key-usage          pass
+    extensions         pass
+[1] target
+    subject:   CN=leaf.example.com
+    issuer:    CN=certpath Test Int ca
+    serial:    1E
+    validity:  2026-01-01T00:00:00Z .. 2036-01-01T00:00:00Z
+    signature-algorithm: 1.2.840.10045.4.3.2
+    signature          pass
+    validity           pass
+    revocation         not checked
+    issuer-name        pass
+    name-constraints   pass
+    policy             pass
+    basic-constraints  pass
+    path-length        pass
+    key-usage          pass
+    extensions         pass
+policy: explicit-policy-indicator false
+policy: authority-constrained: 0
+policy: user-constrained: 0
+hostname: "other.example.com" does not verify: no presented identifier matches (Mismatch)
+verdict: INVALID step=Hostname reason=Mismatch
+--- stderr

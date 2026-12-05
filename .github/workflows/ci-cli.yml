@@ -1,0 +1,81 @@
+name: ci-cli
+# The command line package (extras/certpath-cli): the same gates as the other extras, in a workflow of its own so that
+# ci.yml, which tests/build.rs and tests/nostd.rs read, stays as it is. The package depends on the core, the adapter
+# (and through it tlskit), x509kit, berkit and pemkit by relative path, so the repositories are laid out side by side
+# as ci.yml does. The tests run the binary on the repository's fixtures and reach no network; the `fetch` feature is
+# built and tested too (its tests need no network either).
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: certpath
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/x509kit
+          path: x509kit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/berkit
+          path: berkit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/tlskit
+          path: tlskit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/pemkit
+          path: pemkit
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+        working-directory: certpath/extras/certpath-cli
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: certpath/extras/certpath-cli
+      - run: cargo clippy --all-targets --features fetch -- -D warnings
+        working-directory: certpath/extras/certpath-cli
+      - run: cargo test
+        working-directory: certpath/extras/certpath-cli
+      - run: cargo test --features fetch
+        working-directory: certpath/extras/certpath-cli
+      - run: cargo doc --no-deps --features fetch
+        working-directory: certpath/extras/certpath-cli
+        env:
+          RUSTDOCFLAGS: -D warnings
+  cli_msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: certpath
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/x509kit
+          path: x509kit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/berkit
+          path: berkit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/tlskit
+          path: tlskit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/pemkit
+          path: pemkit
+      - uses: dtolnay/rust-toolchain@1.85
+      - run: cargo build
+        working-directory: certpath/extras/certpath-cli
+      - run: cargo build --features fetch
+        working-directory: certpath/extras/certpath-cli

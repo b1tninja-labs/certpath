@@ -21,11 +21,13 @@ use std::path::Path;
 const ROADMAP: &str = include_str!("../ROADMAP.md");
 
 /// A module written `<package>/<file>` in a Test cell is `extras/<package>/tests/<file>.rs`: the tests of the extras
-/// packages (`certpath-tlskit`, the signature adapter; `certpath-fetch`, the network half of revocation checking),
+/// packages (`certpath-tlskit`, the signature adapter; `certpath-fetch`, the network half of revocation checking;
+/// `certpath-cli`, the command line),
 /// which need a dependency the core crate must not have. Each entry is a prefix and the directory of its tests.
 const MEMBERS: &[(&str, &str)] = &[
     ("certpath-tlskit/", "extras/certpath-tlskit/tests"),
     ("certpath-fetch/", "extras/certpath-fetch/tests"),
+    ("certpath-cli/", "extras/certpath-cli/tests"),
 ];
 
 /// Rows whose Test cell may say `review, no test` instead of naming a test. None.
@@ -682,6 +684,12 @@ fn member_qualified_tests_are_read_from_the_adapter_package() {
     .expect("the fetch test");
     assert!(f.has_test_attr && !f.ignored);
     assert!(read_test_file(root, "certpath-fetch/no_such_file", &mut cache).is_none());
+    // And the command line package: `certpath-cli/<file>` is `extras/certpath-cli/tests/<file>.rs`.
+    let cli = read_test_file(root, "certpath-cli/cli", &mut cache).expect("cli.rs");
+    let f = find_fn(&cli, "the_four_exit_codes_through_the_real_binary").expect("the cli test");
+    assert!(f.has_test_attr && !f.ignored);
+    assert!(read_test_file(root, "certpath-cli/no_such_file", &mut cache).is_none());
+    assert!(read_test_file(root, "certpath-cli/http", &mut cache).is_none());
     // A test of one package is not found in the other, nor in the core crate.
     assert!(read_test_file(root, "certpath-tlskit/http", &mut cache).is_none());
     assert!(read_test_file(root, "http", &mut cache).is_none());

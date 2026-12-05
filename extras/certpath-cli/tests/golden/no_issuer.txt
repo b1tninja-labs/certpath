@@ -1,0 +1,9 @@
+exit: 1
+--- stdout
+certpath validate
+time: 2027-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 0 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+target: CN=leaf.example.com
+path: cannot be built: no issuer of the certificate 0 from the target is among the anchors or the intermediates
+verdict: INVALID (no path)
+--- stderr

@@ -1,0 +1,25 @@
+exit: 3
+--- stdout
+certpath validate
+time: 2005-01-01T00:00:00Z
+inputs: 1 anchor(s), 0 intermediate(s) and 0 other chain certificate(s), 0 CRL(s), 0 OCSP response(s)
+anchor: CN=Example CA,DC=example,DC=com
+path: 1 certificate(s), the one issued by the anchor first
+[0] target
+    subject:   CN=End Entity,DC=example,DC=com
+    issuer:    CN=Example CA,DC=example,DC=com
+    serial:    12
+    validity:  2004-09-15T11:48:21Z .. 2005-03-15T11:48:21Z
+    signature-algorithm: 1.2.840.113549.1.1.5
+    signature          FAIL SignatureUnsupported
+    validity           not reached
+    revocation         not reached
+    issuer-name        not reached
+    name-constraints   not reached
+    policy             not reached
+    basic-constraints  not reached
+    path-length        not reached
+    key-usage          not reached
+    extensions         not reached
+verdict: CANNOT DECIDE step=Signature index=0 reason=SignatureUnsupported
+--- stderr

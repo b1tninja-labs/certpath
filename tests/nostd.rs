@@ -134,6 +134,19 @@ fn manifest_has_no_third_party_dependency() {
                 "x509kit",
             ][..],
         ),
+        // The command line names the core, the adapter (the real verifier), the optional fetch package and the
+        // first-party readers it prints with.
+        (
+            "extras/certpath-cli/Cargo.toml",
+            &[
+                "berkit",
+                "certpath",
+                "certpath-fetch",
+                "certpath-tlskit",
+                "pemkit",
+                "x509kit",
+            ][..],
+        ),
     ];
     for (file, allowed) in manifests {
         let text = std::fs::read_to_string(root().join(file)).unwrap_or_default();

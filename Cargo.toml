@@ -12,7 +12,6 @@ categories = ["cryptography", "no-std"]
 # What `cargo package` ships (docs/notes/packaging.md): the library source, including the generated Unicode and IDNA tables
 # (code, not data), the README, the licence and the manifest. Not the test corpora, the Python generators, the notes or the extras.
 include = ["/src/**", "/README.md", "/LICENSE", "/Cargo.toml"]
-publish = false # remove once the name is confirmed free: python names.py --crates certpath
 
 # First-party sibling path dependencies only, no crates.io dependency of any kind: `x509kit` (the X.509 reader, itself
 # built on berkit) and `berkit` (the DER reader, named directly because the OCSP reader, src/ocsp.rs, walks structures

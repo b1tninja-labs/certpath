@@ -102,8 +102,7 @@
 //! # Build
 //!
 //! The crate is `#![no_std]` with `alloc`, `unsafe` is forbidden, and the minimum supported Rust version is 1.85
-//! (edition 2024). The only dependencies are the first-party siblings `x509kit` and `berkit`. `publish = false`
-//! until the owner decision on the name is made (`ROADMAP.md` D11).
+//! (edition 2024). The only dependencies are the first-party siblings `x509kit` and `berkit`.
 //!
 
 #![no_std]

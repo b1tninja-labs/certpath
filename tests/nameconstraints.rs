@@ -647,6 +647,90 @@ fn email_constraints_by_host_and_domain() {
     }
 }
 
+/// RFC 5280 4.2.1.6 paragraph 4: an `rfc822Name` is a `Mailbox` of RFC 5321 4.1.2 (`Local-part "@" ( Domain /
+/// address-literal )`, a Dot-string or Quoted-string local part, no phrase, comment or angle brackets). A name that is
+/// not one is malformed once an rfc822Name constraint applies, never read as "the host after the last at sign": the
+/// x509-limbo testcase `rfc5280::nc::nc-permits-invalid-email-san` (`invalid@address@example.com` under a permitted
+/// `example.com`) is the one that found it.
+#[test]
+fn rfc822_name_must_be_a_syntactically_valid_mailbox() {
+    use certpath::name_constraints::{MatchError, rfc822_host};
+    let host = [nc_permit(&[mail("example.com")])];
+    let excl = [nc_exclude(&[mail("example.org")])];
+    // Valid: Dot-string with every atext character class, a Quoted-string (empty, with quoted pairs, with an at sign,
+    // a period or a space), a Domain and the three address-literal forms.
+    for (good, host_of) in [
+        ("user@example.com", "example.com"),
+        ("first.last@example.com", "example.com"),
+        ("a!#$%&'*+-/=?^_`{|}~9@example.com", "example.com"),
+        ("\"\"@example.com", "example.com"),
+        ("\"a b\"@example.com", "example.com"),
+        ("\"a@b\"@example.com", "example.com"),
+        ("\"a\\\"b\"@example.com", "example.com"),
+        ("\"a..b\"@example.com", "example.com"),
+        ("user@a-b.example.com", "a-b.example.com"),
+        ("user@[192.0.2.1]", "[192.0.2.1]"),
+        ("user@[IPv6:2001:db8::1]", "[IPv6:2001:db8::1]"),
+        ("user@[tag:x~y]", "[tag:x~y]"),
+    ] {
+        assert_eq!(rfc822_host(good), Ok(host_of), "{good:?}");
+    }
+    // Not a Mailbox: each is malformed at the function and under a permitted and under an excluded constraint (a
+    // name that cannot be parsed is not "outside" the excluded subtree).
+    for bad in [
+        "invalid@address@example.com",
+        "a@b@example.com",
+        "user@example.com@evil.org",
+        "@example.com",
+        "user@",
+        "user",
+        ".user@example.com",
+        "user.@example.com",
+        "us..er@example.com",
+        "us er@example.com",
+        "us(er)@example.com",
+        "us,er@example.com",
+        "us<er>@example.com",
+        "User <user@example.com>",
+        "<user@example.com>",
+        "\"unterminated@example.com",
+        "\"a\"b\"@example.com",
+        "\"a\"x@example.com",
+        "\"a\\\u{7f}\"@example.com",
+        "\"tab\there\"@example.com",
+        "\"caf\u{e9}\"@example.com",
+        "caf\u{e9}@example.com",
+        "user@exa_mple.com",
+        "user@-example.com",
+        "user@example-.com",
+        "user@example.com.",
+        "user@exam ple.com",
+        "user@[192.0.2.256]",
+        "user@[192.0.2]",
+        "user@[IPv6:zz]",
+        "user@[tag:]",
+        "user@[:x]",
+        "user@[tag:a]b]",
+        "user@192.0.2.1]",
+        "user@[192.0.2.1",
+        "user@example.com ",
+    ] {
+        assert_eq!(rfc822_host(bad), Err(MatchError::Malformed), "{bad:?}");
+        // An IA5String holds no octet above 0x7F: those never get as far as the name check.
+        if bad.is_ascii() {
+            assert_eq!(judge(&host, &with_sans(&[mail(bad)])), MALFORMED, "{bad:?}");
+            assert_eq!(judge(&excl, &with_sans(&[mail(bad)])), MALFORMED, "{bad:?}");
+        }
+    }
+    // The subject's emailAddress attribute is read the same way when there is no subjectAltName (4.2.1.10 paragraph 9).
+    let bad_attr = name(&[attr(
+        oids::EMAIL_ADDRESS,
+        IA5,
+        "invalid@address@example.com",
+    )]);
+    assert_eq!(judge(&host, &cert(bad_attr, &[])), MALFORMED);
+}
+
 #[test]
 fn email_address_attribute_is_constrained_without_san() {
     // RFC 5280 4.2.1.10 paragraph 9: with rfc822Name constraints and no subjectAltName, the constraint applies to

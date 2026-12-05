@@ -82,38 +82,67 @@ one validates; otherwise the answer is the first error. Mappings: a missing `val
 (this crate reads no clock; limbo's own harnesses use the clock) and a fractional one is cut to the second;
 `max_chain_depth` counts logical intermediates, so a self-issued one is free (the harness skips chains with more, since
 `Inputs::max_path_len` counts every certificate); the first `extended_key_usage` becomes `Purpose::extended_key_usage`;
-`key_usage` is not mapped (2 testcases, `webpki::cryptographydotio-chain` and its missing-intermediate variant; both agree with limbo). **Host names are not verified** (`hostname` is not
-built, M9): the harness has its own exact-or-leftmost-wildcard check of the expected peer name against the `subjectAltName`
-only to tell a testcase that fails on the name from one that fails on the path, and says so in the answer
-(`Identity`). Of the 493 committed testcases that limbo expects to fail, certpath refuses 303 at a step of 6.1, finds no
-path for 14 and 118 are refused by that name check alone; over the whole corpus 5,938, 14 and 2,806 of 8,816.
+`key_usage` is not mapped (2 testcases, `webpki::cryptographydotio-chain` and its missing-intermediate variant; both agree with limbo). The expected peer name (`DNS` or `IP`) is checked
+with `certpath::hostname::verify` (RFC 9525 section 6, wildcards on, the text of an IP address turned into octets by the
+harness; `tests/support/limbo.rs::name_check`), and the answer says so when that is what refused (`Hostname/<error>`). Of the
+493 committed testcases that limbo expects to fail, certpath refuses 304 at a step of 6.1, finds no path for 14 and 119 are
+refused by `hostname::verify` alone; over the whole corpus 5,939, 14 and 2,807 of 8,816.
 
 **Result.** Every answer that differs from limbo's expectation is a row of `tests/data/limbo_divergences.tsv` (id,
 expected, the answer with the accept-all verifier of the core crate, the answer with real signatures through the
 adapter, class), and `conformance::limbo_cases_in_scope` and `extras/certpath-tlskit/tests/limbo.rs` require the set and
-each answer to match exactly. The committed 677 give 62 divergences with the accept-all verifier and 52 with real
-signatures (the same 52 plus 10 in which a bad signature or an unsupported key is only caught by a real verifier). All
-52 are classified; **none was resolved by changing the validator**, and every one is a row where certpath is more
-permissive than limbo (48 `F` accepted) or refuses a form it does not process (4 `S` rejected). Counts by class:
+each answer to match exactly. The committed 677 give 60 divergences with the accept-all verifier and 50 with real
+signatures (the same 50 plus 10 in which a bad signature or an unsupported key is only caught by a real verifier). All
+50 are classified; **none was resolved by changing the validator**, and every one is a row where certpath is more
+permissive than limbo (46 `F` accepted) or refuses a form it does not process (4 `S` rejected). Counts by class:
 
 | Class | n | What limbo expects, and why certpath answers otherwise |
 |---|---|---|
 | `ANCHOR-CONSTRAINTS` | 15 | A name constraint carried by the trust anchor certificate (the root in `rfc5280::nc`, `pathological::nc-dos-1` and `-2`). certpath uses the anchor's name and key only; RFC 6818 4 (read) says that the algorithm of 6.1 has no processing rules for further information in such a certificate and that an implementation is free to use it or ignore it. A caller who wants them maps them into the inputs; that row (`anchor::anchor_certificate_extensions_are_inputs_only_when_mapped`) and the initial-subtree inputs are still open. |
 | `ANCHOR-OWN` | 11 | A defect of the anchor certificate itself (expired, no or non-critical `basicConstraints`, `keyCertSign` unset, an unknown critical extension, a critical or missing SKI or AKI, a 1024-bit key). Same reason: the anchor is not a path member, so its validity and extensions are not examined. |
-| `PROFILE` | 13 | A section 4 profile or CA/Browser Forum rule that 6.1 does not check: AKI or SKI missing, serial zero or over 20 octets, a SAN that is not critical with an empty subject or has an underscore, a non-critical `policyConstraints`, `nameConstraints` in an end entity, `cA` true with `keyCertSign` unset in a leaf, a CA in leaf position. `PLAN.md` leaves profile lints out (RFC 5280 6.1 paragraph 3). |
+| `PROFILE` | 12 | A section 4 profile or CA/Browser Forum rule that 6.1 does not check: AKI or SKI missing, serial zero or over 20 octets, a SAN that is not critical with an empty subject, a non-critical `policyConstraints`, `nameConstraints` in an end entity, `cA` true with `keyCertSign` unset in a leaf, a CA in leaf position. `PLAN.md` leaves profile lints out (RFC 5280 6.1 paragraph 3). |
 | `EKU-CHAIN` | 6 | An intermediate whose `extKeyUsage` lacks the leaf's purpose (BetterTLS `pathbuilding`). RFC 5280 4.2.1.12 (read) states a purpose for the certificate that carries it and defines no chaining; `Inputs::purpose` applies to the target only. |
 | `EMAIL-MAILBOX` | 4 | A name constraint that names a particular mailbox (`foo@example.com`, `*@example.com`, ...) is expected to permit it. certpath refuses it as `NameConstraintUnsupported`: RFC 9549 2.2 removed that form and RFC 9598 6 deprecates it (both found by search, the section text of RFC 9549 2.2 read earlier, `docs/notes/nameconstraints.md`). A fail-closed refusal, not an acceptance. |
 | `WILDCARD-NC` | 2 | A `*.example.com` SAN against an excluded `bar.example.com` (`cve-2025-61727`). RFC 5280 gives no wildcard semantics to a dNSName in a SAN; certpath compares the name as written, so the wildcard is not inside the excluded subtree. The expectation rests on RFC 9525 matching, which is not built. |
-| `MAILBOX-SYNTAX` | 1 | `invalid@address@example.com` under a permitted `example.com`: certpath takes the host after the last `@` and does not parse the local part. A possible hardening, not a conformance claim; reported to the owner. |
 | `ACCEPT-ALL` | 10 | Core run only: a bad signature or an unsupported key or curve (DSA root, P-192 root, explicit curve) that the accept-all verifier cannot see; the real run agrees with limbo. |
 
-The 4 `S` divergences are the `EMAIL-MAILBOX` ones; the other 48 real divergences are `F` testcases that certpath accepts.
+The 4 `S` divergences are the `EMAIL-MAILBOX` ones; the other 46 real divergences are `F` testcases that certpath accepts.
+**Resolved by the host name work (2026-12-04), not by changing a rule to fit a case:** `MAILBOX-SYNTAX` (`rfc5280::nc::nc-permits-invalid-email-san`,
+`invalid@address@example.com` under a permitted `example.com`) agrees now that an `rfc822Name` must be a `Mailbox` of RFC 5321
+4.1.2 (`ROADMAP.md` M6, `nameconstraints::rfc822_name_must_be_a_syntactically_valid_mailbox`; the answer is `NameMalformed` at
+the leaf), and `rfc5280::san::underscore-dns` (class `PROFILE`) agrees because `hostname::verify` refuses an expected peer name
+with an underscore as an invalid reference identifier (`Hostname/InvalidReference(0)`: the preferred name syntax choice of
+`docs/notes/hostname.md`; RFC 9525 was not re-read for that, the rule is the crate's documented choice).
 No third-party peer is involved: limbo's expectations
 are those of its authors and of the validators its harnesses ran, not a second implementation tested here.
 
-Not run: the CRL testcases (certpath's `CrlChecker` takes caller-supplied CRLs; this extract has none), the
-`rfc9881` ML-DSA ones (no verifier), and the host name ones (`ROADMAP.md` row `conformance::limbo_hostname_cases_in_scope`,
-open until `hostname` is built).
+Not run: the CRL testcases (certpath's `CrlChecker` takes caller-supplied CRLs; this extract has none) and the
+`rfc9881` ML-DSA ones (no verifier).
+
+### x509-limbo, host name testcases (2026-12-04)
+
+`limbo.json` was downloaded again from `raw.githubusercontent.com/C2SP/x509-limbo/b12423782a88abead01141fa6582254e3eb49e74/limbo.json`
+into an empty directory outside the repository (untrusted data, read with `python -I`): 41,805,636 octets with LF line endings,
+sha256 `56799cefd65fc9e0bdb9cb0f97fce6734533b45df3de4fc17fdc7b7b79654fca`; with each LF turned into CRLF (which is how the first
+clone on Windows held it) it is the 42,090,890 octets and the sha256 `c9a78461...d161d30` recorded above, so the content is the pinned one.
+`tools/limbo_extract.py` (now sha256 `62ddbe4abdda7a01be4f80f0ffbfae8425059b3200440981d401573c48fb6660` over its LF form) writes, besides the
+unchanged `limbo_cases.tsv`, `limbo_hostname_cases.tsv`: the `SERVER` testcases `webpki::san::*` and `webpki::cn::*` whose expected peer name is `DNS` or
+`IP`, 25 of them (16 and 9). Skipped with a count: 3 `pedantic-public-suffix-wildcard` testcases (`hostname` claims no public suffix list,
+`docs/notes/hostname.md` "Not done"). The 10 `CLIENT` testcases with an `RFC822` expected name are not host name checks and `hostname` has no
+rfc822 reference; they stay in the path extract with no name check. `limbo_certs.tsv` grew by 50 certificates.
+
+Each case runs through `validate` and then `hostname::verify` with `Options { wildcards: true }` (limbo's `expected_peer_name` is a Web PKI
+server name). All 25 plus every testcase of the path extract with an expected name (687 in all; 402 match their SAN, 285 are refused by the
+name alone) go through it, and a testcase limbo expects to succeed must match. Divergences, all `F` accepted in both runs:
+
+| Class | n | What limbo expects, and why certpath answers otherwise |
+|---|---|---|
+| `CN-PROFILE` | 9 | The nine `webpki::cn` testcases: the Subject CN is malformed or is not a character-for-character copy of a SAN entry (CA/Browser Forum BR 7.1.4.3), while the SAN holds the expected name. RFC 9525 section 2 paragraphs 9 and 10 (read, `docs/notes/hostname.md`) say the CN identifies nothing, so certpath never reads it; the rule is a profile rule, not a name match. |
+| `PROFILE` | 1 | `webpki::san::san-critical-with-nonempty-subject`: a critical `subjectAltName` with a non-empty subject (the same BR profile rule as `rfc5280::san::noncritical-with-empty-subject`). |
+
+The other 15 agree: wildcard in the left-most label, embedded and non-left-most wildcards, a wildcard across labels, an emoji and a U-label
+as presented names (refused), IP and DNS mismatches, a missing SAN and a bare `*` or `*` over a TLD. The full corpus (9,763 testcases, `CERTPATH_LIMBO_DIR` pointing at an extract made
+without `--sample`) gives the same 60 and 10 divergences. Mutants: `docs/notes/mutations-conformance.md`.
 
 ## Wycheproof
 

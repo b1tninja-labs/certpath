@@ -36,7 +36,6 @@ rfc5280::nc::nc-permits-email-exact	S	rejected:NameConstraints/NameConstraintUns
 rfc5280::nc::nc-permits-email-literal-asterisk-exact-match	S	rejected:NameConstraints/NameConstraintUnsupported@0	rejected:NameConstraints/NameConstraintUnsupported@0	EMAIL-MAILBOX
 rfc5280::nc::nc-permits-email-literal-double-asterisk	S	rejected:NameConstraints/NameConstraintUnsupported@0	rejected:NameConstraints/NameConstraintUnsupported@0	EMAIL-MAILBOX
 rfc5280::nc::nc-permits-email-literal-mid-asterisk	S	rejected:NameConstraints/NameConstraintUnsupported@0	rejected:NameConstraints/NameConstraintUnsupported@0	EMAIL-MAILBOX
-rfc5280::nc::nc-permits-invalid-email-san	F	accepted	accepted	MAILBOX-SYNTAX
 rfc5280::nc::not-allowed-in-ee-critical	F	accepted	accepted	PROFILE
 rfc5280::nc::not-allowed-in-ee-noncritical	F	accepted	accepted	PROFILE
 rfc5280::nc::permitted-dns-match-noncritical	F	accepted	accepted	ANCHOR-CONSTRAINTS
@@ -46,7 +45,6 @@ rfc5280::root-inconsistent-ca-extensions	F	accepted	accepted	ANCHOR-OWN
 rfc5280::root-missing-basic-constraints	F	accepted	accepted	ANCHOR-OWN
 rfc5280::root-non-critical-basic-constraints	F	accepted	accepted	ANCHOR-OWN
 rfc5280::san::noncritical-with-empty-subject	F	accepted	accepted	PROFILE
-rfc5280::san::underscore-dns	F	accepted	accepted	PROFILE
 rfc5280::serial::too-long	F	accepted	accepted	PROFILE
 rfc5280::serial::zero	F	accepted	accepted	PROFILE
 rfc5280::ski::critical-ski	F	accepted	accepted	ANCHOR-OWN
@@ -55,9 +53,19 @@ rfc5280::ski::root-missing-ski	F	accepted	accepted	ANCHOR-OWN
 rfc5280::unknown-critical-extension-root	F	accepted	accepted	ANCHOR-OWN
 rfc5280::validity::expired-root	F	accepted	accepted	ANCHOR-OWN
 webpki::ca-as-leaf	F	accepted	accepted	PROFILE
+webpki::cn::case-mismatch	F	accepted	accepted	CN-PROFILE
+webpki::cn::ipv4-hex-mismatch	F	accepted	accepted	CN-PROFILE
+webpki::cn::ipv4-leading-zeros-mismatch	F	accepted	accepted	CN-PROFILE
+webpki::cn::ipv6-non-rfc5952-mismatch	F	accepted	accepted	CN-PROFILE
+webpki::cn::ipv6-uncompressed-mismatch	F	accepted	accepted	CN-PROFILE
+webpki::cn::ipv6-uppercase-mismatch	F	accepted	accepted	CN-PROFILE
+webpki::cn::not-in-san	F	accepted	accepted	CN-PROFILE
+webpki::cn::punycode-not-in-san	F	accepted	accepted	CN-PROFILE
+webpki::cn::utf8-vs-punycode-mismatch	F	accepted	accepted	CN-PROFILE
 webpki::ee-basicconstraints-ca	F	accepted	accepted	PROFILE
 webpki::explicit-curve	F	accepted	-	ACCEPT-ALL
 webpki::forbidden-dsa-root	F	accepted	-	ACCEPT-ALL
 webpki::forbidden-p192-root	F	accepted	-	ACCEPT-ALL
 webpki::forbidden-rsa-not-divisible-by-8-in-root	F	accepted	accepted	ANCHOR-OWN
 webpki::forbidden-weak-rsa-key-in-root	F	accepted	accepted	ANCHOR-OWN
+webpki::san::san-critical-with-nonempty-subject	F	accepted	accepted	PROFILE

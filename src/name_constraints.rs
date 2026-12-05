@@ -147,10 +147,9 @@ pub fn dns_names_equal(a: &str, b: &str) -> bool {
 
 /// The host of a mailbox `local@host`: everything after the last `@` (a quoted local part may contain one).
 ///
-/// # Errors
-/// [`MatchError::Malformed`] for a missing `@`, an empty local part or host, or a host that is neither a domain
-/// literal in brackets nor made of non-empty labels.
-pub fn rfc822_host(mailbox: &str) -> Result<&str, MatchError> {
+/// This is the lenient reading kept for `SmtpUTF8Mailbox` (RFC 9598), whose local part is not ASCII: it checks the host
+/// and that the local part is not empty, not the local part's grammar.
+fn mailbox_host_lenient(mailbox: &str) -> Result<&str, MatchError> {
     let at = mailbox.rfind('@').ok_or(MatchError::Malformed)?;
     let (local, host) = (&mailbox[..at], &mailbox[at + 1..]);
     let literal = host.starts_with('[') && host.ends_with(']') && host.len() > 2;
@@ -158,6 +157,128 @@ pub fn rfc822_host(mailbox: &str) -> Result<&str, MatchError> {
         return Err(MatchError::Malformed);
     }
     Ok(host)
+}
+
+/// `atext` of RFC 5322 3.2.3: ALPHA, DIGIT and the printable characters that are not specials.
+const fn atext(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'/'
+                | b'='
+                | b'?'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'{'
+                | b'|'
+                | b'}'
+                | b'~'
+        )
+}
+
+/// `Local-part = Dot-string / Quoted-string` of RFC 5321 4.1.2, from the start of `mailbox`; returns the octets it
+/// takes. A Dot-string is atoms of `atext` separated by single periods, so it cannot hold an `@`; a Quoted-string is
+/// `DQUOTE *( qtextSMTP / quoted-pairSMTP ) DQUOTE` over printable ASCII and space, and may.
+fn smtp_local_part(mailbox: &str) -> Result<usize, MatchError> {
+    let b = mailbox.as_bytes();
+    if b.first() == Some(&b'"') {
+        let mut i = 1;
+        while let Some(&c) = b.get(i) {
+            match c {
+                b'"' => return Ok(i + 1),
+                b'\\' => match b.get(i + 1) {
+                    Some(32..=126) => i += 2,
+                    _ => return Err(MatchError::Malformed),
+                },
+                32..=33 | 35..=91 | 93..=126 => i += 1,
+                _ => return Err(MatchError::Malformed),
+            }
+        }
+        return Err(MatchError::Malformed);
+    }
+    let end = b.iter().position(|&c| c == b'@').unwrap_or(b.len());
+    let local = &b[..end];
+    let dot_string = !local.is_empty()
+        && local
+            .split(|&c| c == b'.')
+            .all(|atom| !atom.is_empty() && atom.iter().all(|&c| atext(c)));
+    if dot_string {
+        Ok(end)
+    } else {
+        Err(MatchError::Malformed)
+    }
+}
+
+/// `Domain` of RFC 5321 4.1.2: sub-domains of letters, digits and hyphens, each starting and ending with a letter or
+/// digit (so no underscore), separated by periods.
+fn smtp_domain(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= MAX_NAME
+        && host.split('.').all(|l| {
+            let b = l.as_bytes();
+            !b.is_empty()
+                && b.len() <= MAX_LABEL
+                && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
+                && b[0] != b'-'
+                && b[b.len() - 1] != b'-'
+        })
+}
+
+/// `address-literal` of RFC 5321 4.1.2 and 4.1.3, brackets included: `IPv4-address-literal` (four `Snum` of one to three
+/// digits, value at most 255), `"IPv6:" IPv6-addr`, or `Standardized-tag ":" 1*dcontent`.
+fn smtp_address_literal(host: &str) -> bool {
+    let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) else {
+        return false;
+    };
+    if let Some(v6) = inner.strip_prefix("IPv6:") {
+        return v6.parse::<core::net::Ipv6Addr>().is_ok();
+    }
+    match inner.split_once(':') {
+        None => {
+            let parts: Vec<&str> = inner.split('.').collect();
+            parts.len() == 4
+                && parts.iter().all(|p| {
+                    (1..=3).contains(&p.len())
+                        && p.bytes().all(|c| c.is_ascii_digit())
+                        && p.parse::<u16>().is_ok_and(|n| n <= 255)
+                })
+        }
+        Some((tag, content)) => {
+            let ldh = !tag.is_empty()
+                && tag.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                && !tag.ends_with('-');
+            ldh && !content.is_empty() && content.bytes().all(|c| matches!(c, 33..=90 | 94..=126))
+        }
+    }
+}
+
+/// The host of a mailbox `local@host`, after checking that the whole is a `Mailbox` of RFC 5321 4.1.2, the form RFC 5280
+/// 4.2.1.6 gives an `rfc822Name`: `Local-part "@" ( Domain / address-literal )`, with a Dot-string or a Quoted-string
+/// as local part (a quoted one may contain `@`, an unquoted one cannot).
+///
+/// # Errors
+/// [`MatchError::Malformed`] for anything else: no `@`, a second `@` outside a quoted local part, a local part that is
+/// empty, has an empty atom or a character outside `atext`, an unterminated or non-ASCII quoted string, a host that
+/// is not a `Domain` (an underscore included) or a well-formed address literal, and any octet after the host.
+pub fn rfc822_host(mailbox: &str) -> Result<&str, MatchError> {
+    let end = smtp_local_part(mailbox)?;
+    let host = mailbox[end..]
+        .strip_prefix('@')
+        .ok_or(MatchError::Malformed)?;
+    if smtp_domain(host) || smtp_address_literal(host) {
+        Ok(host)
+    } else {
+        Err(MatchError::Malformed)
+    }
 }
 
 /// RFC 5280 7.5 as replaced by RFC 9549 2.5: two mailboxes match when the local parts are an exact match and the
@@ -756,7 +877,8 @@ impl<'a> NameConstraintState<'a> {
                 if !self.email.constrained() {
                     return Ok(());
                 }
-                let host = rfc822_host(mailbox.ok_or(Reason::NameMalformed)?).map_err(reason_of)?;
+                let host = mailbox_host_lenient(mailbox.ok_or(Reason::NameMalformed)?)
+                    .map_err(reason_of)?;
                 verdict(&self.email, pass, &self.work, |c| Ok(host_in(host, c)))
             }
             Candidate::Uri(s) => {

@@ -28,7 +28,7 @@ pub struct Case {
     pub kind: String,
     pub expect_ok: bool,
     pub time: Option<i64>,
-    /// `DNS:name`, `IP:addr` or `RFC822:addr`; `-` when absent. Not used: this crate verifies no host names.
+    /// `DNS:name` or `IP:addr` (the expected peer name, checked with `certpath::hostname`); `-` when absent.
     pub peer_name: String,
     pub features: Vec<String>,
     pub ekus: Vec<Vec<u64>>,
@@ -108,7 +108,17 @@ fn list(field: &str) -> Vec<String> {
     }
 }
 
+/// The path validation testcases (`limbo_cases.tsv`).
 pub fn load(dir: &Path) -> Corpus {
+    load_file(dir, "limbo_cases.tsv")
+}
+
+/// The testcases that check a host name (`limbo_hostname_cases.tsv`), over the same certificate table.
+pub fn load_hostname(dir: &Path) -> Corpus {
+    load_file(dir, "limbo_hostname_cases.tsv")
+}
+
+fn load_file(dir: &Path, case_file: &str) -> Corpus {
     let read = |name: &str| {
         let p = dir.join(name);
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
@@ -121,7 +131,7 @@ pub fn load(dir: &Path) -> Corpus {
             (id.to_owned(), b64(body))
         })
         .collect();
-    let cases = read("limbo_cases.tsv")
+    let cases = read(case_file)
         .lines()
         .filter(|l| !l.starts_with('#') && !l.is_empty())
         .map(|l| {
@@ -238,35 +248,32 @@ fn chains(
     found
 }
 
-/// The expected peer name against the peer's `subjectAltName`, exact or one leftmost wildcard label, case blind. This
-/// is the harness's own check, kept so that a testcase that fails on the host name is not counted as a path
-/// validation divergence; `hostname` is not built in this crate (`ROADMAP.md` M9) and nothing here claims RFC 9525.
-fn identity_ok(peer: &CertView<'_>, expected: &str) -> bool {
-    use x509kit::{Decoded, GeneralName, oids};
+/// The expected peer name against the peer's `subjectAltName` with `certpath::hostname::verify` (RFC 9525 section 6),
+/// wildcards allowed (a Web PKI server name check, which is what limbo's `expected_peer_name` is). The text of an IP
+/// address is turned into octets here: that is the caller's job (RFC 9525 2 paragraph 3). A testcase with no peer name
+/// is not checked.
+pub fn name_check(peer: &CertView<'_>, expected: &str) -> Result<(), certpath::hostname::Error> {
+    use certpath::hostname::{Options, Reference, verify};
     let Some((kind, value)) = expected.split_once(':') else {
-        return true;
+        return Ok(());
     };
-    let Ok(Some((_, Decoded::SubjectAltName(names)))) = peer.decoded(oids::SUBJECT_ALT_NAME) else {
-        return false;
-    };
-    let ip: Option<Vec<u8>> = match value.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(a)) => Some(a.octets().to_vec()),
-        Ok(std::net::IpAddr::V6(a)) => Some(a.octets().to_vec()),
-        Err(_) => None,
-    };
-    names.into_iter().any(|gn| match (kind, gn) {
-        ("DNS", GeneralName::DnsName(n)) => {
-            n.eq_ignore_ascii_case(value)
-                || n.strip_prefix("*.").is_some_and(|rest| {
-                    value.split_once('.').is_some_and(|(label, tail)| {
-                        !label.is_empty() && tail.eq_ignore_ascii_case(rest)
-                    })
-                })
+    let options = Options { wildcards: true };
+    match kind {
+        "DNS" => verify(peer, &[Reference::Dns(value)], options).map(|_| ()),
+        "IP" => {
+            let octets: Vec<u8> = match value.parse::<std::net::IpAddr>() {
+                Ok(std::net::IpAddr::V4(a)) => a.octets().to_vec(),
+                Ok(std::net::IpAddr::V6(a)) => a.octets().to_vec(),
+                Err(_) => return Err(certpath::hostname::Error::InvalidReference(0)),
+            };
+            verify(peer, &[Reference::Ip(&octets)], options).map(|_| ())
         }
-        ("RFC822", GeneralName::Rfc822Name(n)) => n.eq_ignore_ascii_case(value),
-        ("IP", GeneralName::IpAddress(o)) => ip.as_deref() == Some(o),
-        _ => false,
-    })
+        other => panic!("peer name kind {other} is not claimed by the harness"),
+    }
+}
+
+fn name_failure(e: certpath::hostname::Error) -> String {
+    format!("Hostname/{e:?}")
 }
 
 pub fn run(corpus: &Corpus, case: &Case, verifier: &dyn SignatureVerifier) -> Outcome {
@@ -295,10 +302,12 @@ pub fn run(corpus: &Corpus, case: &Case, verifier: &dyn SignatureVerifier) -> Ou
         let mut path: Vec<&[u8]> = via.iter().rev().map(|&i| inter.certs[i].0).collect();
         path.push(peer_der);
         match validate(&path, &anchor, &inputs, verifier, &AssumeNotRevoked) {
-            Ok(_) if identity_ok(&peer, &case.peer_name) => return Outcome::Accepted,
-            Ok(_) => {
-                first.get_or_insert_with(|| "Identity (the harness's own name check)".to_owned());
-            }
+            Ok(_) => match name_check(&peer, &case.peer_name) {
+                Ok(()) => return Outcome::Accepted,
+                Err(e) => {
+                    first.get_or_insert_with(|| name_failure(e));
+                }
+            },
             Err(e) => {
                 first.get_or_insert_with(|| describe(&e));
             }
@@ -315,6 +324,75 @@ pub fn run_all(corpus: &Corpus, verifier: &dyn SignatureVerifier) -> Vec<(usize,
         .enumerate()
         .map(|(i, c)| (i, run(corpus, c, verifier)))
         .collect()
+}
+
+/// The answer of one run as it is written in `limbo_divergences.tsv`.
+pub fn answer(o: &Outcome) -> String {
+    match o {
+        Outcome::Accepted => "accepted".to_owned(),
+        Outcome::Rejected(r) => format!("rejected:{r}"),
+    }
+}
+
+/// The rows of `tests/data/limbo_divergences.tsv`: id, expected, core answer, real answer, class.
+pub fn recorded() -> Vec<[String; 5]> {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/limbo_divergences.tsv");
+    let path = if here.exists() {
+        here
+    } else {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/limbo_divergences.tsv")
+    };
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .map(|l| {
+            let f: Vec<String> = l.split('\t').map(str::to_owned).collect();
+            f.try_into().unwrap()
+        })
+        .collect()
+}
+
+/// Compare a run with the record, column `col` (2 for the accept-all run of the core crate, 3 for the real
+/// signatures): a case that diverges needs its row with that answer and its expectation, a case that agrees needs
+/// no row or `-`, and every row of that column that belongs to a case of `corpus` must have been seen. Returns the
+/// number of divergences found, or the list of mismatches.
+pub fn check_record(
+    corpus: &Corpus,
+    results: &[(usize, Outcome)],
+    col: usize,
+) -> Result<usize, Vec<String>> {
+    let recorded = recorded();
+    let (mut wrong, mut seen) = (Vec::new(), 0);
+    for (i, got) in results {
+        let case = &corpus.cases[*i];
+        let got_answer = answer(got);
+        let row = recorded.iter().find(|r| r[0] == case.id);
+        let diverges = got.is_accepted() != case.expect_ok;
+        let expected = if case.expect_ok { "S" } else { "F" };
+        match (row, diverges) {
+            (Some(r), true) if r[col] == got_answer && r[1] == expected => seen += 1,
+            (None, false) => {}
+            (Some(r), false) if r[col] == "-" => {}
+            _ => wrong.push(format!(
+                "{}: expected ok={} got {got_answer}",
+                case.id, case.expect_ok
+            )),
+        }
+    }
+    let ids: std::collections::HashSet<&str> = corpus.cases.iter().map(|c| c.id.as_str()).collect();
+    let rows = recorded
+        .iter()
+        .filter(|r| r[col] != "-" && ids.contains(r[0].as_str()))
+        .count();
+    if seen != rows {
+        wrong.push(format!("{seen} divergences seen, {rows} recorded"));
+    }
+    if wrong.is_empty() {
+        Ok(seen)
+    } else {
+        Err(wrong)
+    }
 }
 
 /// Cases where the answer differs from the expectation, as `id<TAB>expected<TAB>got`.

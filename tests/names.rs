@@ -329,20 +329,26 @@ fn rfc822_name_compares_local_exactly_and_host_by_ascii_case() {
         rfc822_names_equal("user@example.com", "user@example.org"),
         Ok(false)
     );
+    // A quoted local part may carry an at sign; an unquoted one is not a Mailbox (RFC 5321 4.1.2).
     assert_eq!(
-        rfc822_names_equal("a@b@example.com", "a@b@example.com"),
+        rfc822_names_equal("\"a@b\"@example.com", "\"a@b\"@example.com"),
         Ok(true)
     );
     assert_eq!(
-        rfc822_names_equal("a@b@example.com", "b@example.com"),
+        rfc822_names_equal("\"a@b\"@example.com", "b@example.com"),
         Ok(false)
+    );
+    assert_eq!(
+        rfc822_names_equal("a@b@example.com", "a@b@example.com"),
+        Err(MatchError::Malformed)
     );
     assert_eq!(
         rfc822_names_equal("user", "user@example.com"),
         Err(MatchError::Malformed)
     );
-    // The host is what follows the last at sign.
-    assert_eq!(rfc822_host("a@b@example.com"), Ok("example.com"));
+    // The host is what follows the local part.
+    assert_eq!(rfc822_host("\"a@b\"@example.com"), Ok("example.com"));
+    assert_eq!(rfc822_host("a@b@example.com"), Err(MatchError::Malformed));
     assert_eq!(rfc822_host("user@[192.0.2.1]"), Ok("[192.0.2.1]"));
     assert_eq!(rfc822_host("@example.com"), Err(MatchError::Malformed));
     assert_eq!(rfc822_host("user@"), Err(MatchError::Malformed));

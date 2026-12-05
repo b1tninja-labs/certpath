@@ -275,24 +275,6 @@ fn pkits_revocation_cases_via_caller_status() {
     );
 }
 
-/// The recorded divergences from x509-limbo: `id`, expected result, what each run answered (`-` where it agreed) and
-/// the class that explains it (`docs/notes/conformance.md`).
-fn limbo_divergences() -> Vec<[String; 5]> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/limbo_divergences.tsv"
-    );
-    std::fs::read_to_string(path)
-        .unwrap()
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.is_empty())
-        .map(|l| {
-            let f: Vec<String> = l.split('\t').map(str::to_owned).collect();
-            f.try_into().unwrap()
-        })
-        .collect()
-}
-
 /// The testcases of `tests/data/limbo_cases.tsv` (an extract of x509-limbo, `docs/notes/conformance.md`) through
 /// `validate` with an accept-everything verifier. Every answer that differs from limbo's expectation is recorded in
 /// `tests/data/limbo_divergences.tsv` with its class, and the recorded set is exact: a new divergence, a repaired one
@@ -304,40 +286,16 @@ fn limbo_cases_in_scope() {
         assert_eq!(corpus.cases.len(), 677);
     }
     let results = limbo::run_all(&corpus, &AcceptAll);
-    let recorded = limbo_divergences();
-    let mut wrong = Vec::new();
-    let mut seen = 0;
-    for (i, got) in &results {
-        let case = &corpus.cases[*i];
-        let answer = match got {
-            limbo::Outcome::Accepted => "accepted".to_owned(),
-            limbo::Outcome::Rejected(r) => format!("rejected:{r}"),
-        };
-        let row = recorded.iter().find(|r| r[0] == case.id);
-        let diverges = got.is_accepted() != case.expect_ok;
-        match (row, diverges) {
-            (Some(r), true) if r[2] == answer && r[1] == if case.expect_ok { "S" } else { "F" } => {
-                seen += 1;
-            }
-            (None, false) => {}
-            (Some(r), false) if r[2] == "-" => {}
-            _ => wrong.push(format!(
-                "{}: expected ok={} got {answer}",
-                case.id, case.expect_ok
-            )),
-        }
+    match limbo::check_record(&corpus, &results, 2) {
+        Ok(n) => eprintln!("{n} recorded divergences, all seen"),
+        Err(wrong) => panic!(
+            "{} limbo cases differ from the record:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        ),
     }
-    assert!(
-        wrong.is_empty(),
-        "{} limbo cases differ from the record:\n{}",
-        wrong.len(),
-        wrong.join("\n")
-    );
-    let core_rows = recorded.iter().filter(|r| r[2] != "-").count();
-    // Every recorded divergence of this run was found, and none is missing from the corpus (the extract holds all).
-    assert_eq!(seen, core_rows);
-    // The path checks do the work, not the harness's name check: of the cases limbo expects to fail, certpath
-    // itself refuses most of them at a step of RFC 5280 6.1.
+    // The path checks do the work, not the name check: of the cases limbo expects to fail, certpath itself refuses
+    // most of them at a step of RFC 5280 6.1.
     let (mut failing, mut by_path, mut by_name, mut no_path) = (0, 0, 0, 0);
     for (i, got) in &results {
         if corpus.cases[*i].expect_ok {
@@ -345,24 +303,70 @@ fn limbo_cases_in_scope() {
         }
         failing += 1;
         match got {
-            limbo::Outcome::Rejected(r) if r.starts_with("Identity") => by_name += 1,
+            limbo::Outcome::Rejected(r) if r.starts_with("Hostname") => by_name += 1,
             limbo::Outcome::Rejected(r) if r == "NoPath" => no_path += 1,
             limbo::Outcome::Rejected(_) => by_path += 1,
             limbo::Outcome::Accepted => {}
         }
     }
     eprintln!(
-        "{} cases, {failing} expected to fail: {by_path} refused by a path step, {no_path} no path built, {by_name} by the harness name check",
+        "{} cases, {failing} expected to fail: {by_path} refused by a path step, {no_path} no path built, {by_name} by `hostname::verify` alone",
         corpus.cases.len()
     );
     assert!(by_path > 250, "{by_path}");
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`: the x509-limbo testcases that check a host name.
+/// The x509-limbo testcases that check a host name (`tests/data/limbo_hostname_cases.tsv`, 25 `webpki::san` and
+/// `webpki::cn` testcases with an expected DNS or IP peer name) run through `validate` and `hostname::verify`, and the
+/// peer name of every testcase of both extracts that carries one is checked with `hostname::verify` too (the harness
+/// has no name check of its own). Every answer that differs from limbo's expectation is a row of
+/// `tests/data/limbo_divergences.tsv` with its class, and the recorded set is exact.
 #[test]
-#[ignore = "not implemented: limbo hostname cases in scope"]
 fn limbo_hostname_cases_in_scope() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let dir = limbo::data_dir();
+    let corpus = limbo::load_hostname(&dir);
+    if !limbo::external() {
+        assert_eq!(corpus.cases.len(), 25);
+    }
+    let results = limbo::run_all(&corpus, &AcceptAll);
+    match limbo::check_record(&corpus, &results, 2) {
+        Ok(n) => eprintln!("{n} recorded hostname divergences, all seen"),
+        Err(wrong) => panic!(
+            "{} limbo hostname cases differ from the record:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        ),
+    }
+
+    // The name check alone, over the peer of every testcase with an expected peer name in both extracts: a case that
+    // limbo expects to succeed must match its name (RFC 9525 6.3, 6.4), whatever the path says.
+    let policy = x509kit::Policy::STRICT;
+    let (mut named, mut matched, mut refused_by_name) = (0, 0, 0);
+    for c in corpus
+        .cases
+        .iter()
+        .chain(limbo::load(&dir).cases.iter())
+        .filter(|c| c.peer_name != "-")
+    {
+        let der = corpus.certs[&c.peer].as_slice();
+        let Ok(peer) = certpath::CertView::read(der, &policy) else {
+            // An unreadable peer certificate (no path is built for it) cannot be a limbo success.
+            assert!(!c.expect_ok, "{}", c.id);
+            continue;
+        };
+        let verdict = limbo::name_check(&peer, &c.peer_name);
+        named += 1;
+        matched += usize::from(verdict.is_ok());
+        if c.expect_ok {
+            assert_eq!(verdict, Ok(()), "{}: limbo expects success", c.id);
+        } else if verdict.is_err() {
+            refused_by_name += 1;
+        }
+    }
+    eprintln!(
+        "{named} cases with a peer name: {matched} match, {refused_by_name} refused by the name alone"
+    );
+    assert!(named > 600 && refused_by_name > 100);
 }
 
 /// Stub for the open row that names this test in `ROADMAP.md`.

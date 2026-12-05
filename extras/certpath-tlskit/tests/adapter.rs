@@ -112,6 +112,8 @@ const STRICT: TlskitVerifier = TlskitVerifier {
 };
 const LEGACY: TlskitVerifier = TlskitVerifier { allow_legacy: true };
 
+// One table of the whole mapping and its refusals, read top to bottom.
+#[allow(clippy::too_many_lines)]
 #[test]
 fn tlskit_adapter_maps_x509_algorithms() {
     // The table: each X.509 identifier the adapter maps, to the scheme it must name, strict and legacy alike.

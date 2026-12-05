@@ -17,8 +17,12 @@ obsoletes RFC 5019). RFC 9654 2.1 (the nonce). RFC 4648 4, 5, 10. RFC 3986 5.2.2
 
 Not read: RFC 9110 sections other than those listed (methods 9, caching 3.x of RFC 9111, authentication 11), RFC 9112 9 (connection
 management: one request per connection and `Connection: close` are all this client does), RFC 8190 (updates RFC 6890's
-registries; the live IANA registry is the authority, `src/addr.rs` is RFC 6890 plus RFC 9637), RFC 4516 (LDAP URLs: no
-LDAP is fetched).
+registries; the live IANA registry is the authority, `src/addr.rs` is RFC 6890 plus RFC 9637), RFC 4516 other than section 2
+(read for the LDAP plan below; no LDAP is fetched), RFC 4511 and RFC 4523 (status only).
+
+Read 2026-12-05 for the caIssuers work (`docs/notes/pathbuild.md` has RFC 4158): RFC 5280 4.2.2.1 (all), RFC 5652 3, 5.1, 5.2,
+10.2.2, 10.2.3, RFC 5272 2 (the "certs-only" response; RFC 2797, which RFC 5280 names, is OBSOLETE, obsoleted by RFC 5272,
+whose replacement is RFC 10002: not read), RFC 4516 2.
 
 ## Two corrections of the brief
 
@@ -63,10 +67,10 @@ issuer path); `CrlChecker` looks at every CRL it is given, so a caller hands it 
 `what_the_selection_says_is_missing_is_what_the_checker_cannot_decide_without` shows the two agree on what is missing.
 `Selection::used` is the minimal set.
 
-Not built: the delegated or indirect CRL (a `cRLIssuer` in the point). The pointers carry the flag, `select` matches such a CRL
-by the same scope rules, and a caller who fetches one has to give `CrlInput::delegated` an issuer path, which is path building.
-`fetch_and_check` hands every CRL to the checker as `by_ca`, so an indirect CRL is fetched and then refused by the checker (hard
-failure); a gap, not a silent pass.
+The delegated or indirect CRL (a `cRLIssuer` in the point): the pointers carry the flag and `select` matches such a CRL by the
+same scope rules. The issuer path that `CrlInput::delegated` needs is path building (`certpath::path_build`), done by the fetching
+package (below, "Indirect CRLs"); before 2026-12-05 `fetch_and_check` handed every CRL over as `by_ca` and an indirect one was
+fetched and then refused by the checker (hard failure: a gap, not a silent pass).
 
 ## The extras package
 
@@ -78,6 +82,9 @@ failure); a gap, not a silent pass.
 | `crl` | fetch a CRL, content type, PEM refused, caps, freshness, cache keyed by URI | below |
 | `ocsp` | request, GET and POST, responder URLs, exchange | below |
 | `check` | `fetch_revocation`, `fetch_and_check` | below |
+| `cms` | the "certs-only" CMS message: the certificates of a degenerate `SignedData`, BER or DER | below, "caIssuers" |
+| `issuers` | the `id-ad-caIssuers` locations, fetching one, and filling the gaps of a pool | below, "caIssuers" |
+| `build` | `fetch_and_build_and_check` | below |
 | `https` (feature) | `tls::Client` over tlskit-io's `TcpDriver` on the same `TcpStream` | below |
 
 ### The HTTP client
@@ -157,9 +164,10 @@ every rule of 6.3 is the core's. **Hard failure is the default** (`MissingInfo::
 and the path fails with `RevocationUnknown`); `SoftFail` is explicit and never softens a revocation. The events record
 what was tried and why it failed, without copying anything a server sent.
 
-Not built: LDAP and FTP URIs (`UnsupportedScheme`); the CRL and OCSP exchange over `https` needs a `TlsConnector` the caller
-builds; an OCSP responder's own revocation (the core's `ocsp.md` gap); persistent connections and HTTP/2; response caching
-by `Cache-Control`; a CRL issuer path for indirect CRLs (above); fetching `caIssuers` (path building).
+Not built: LDAP URIs (`CrlError::Ldap`, below), FTP (`CrlError::Ftp`, refused for good); the CRL and OCSP exchange over `https`
+needs a `TlsConnector` the caller builds; an OCSP responder's own revocation (the core's `ocsp.md` gap); persistent connections
+and HTTP/2; response caching by `Cache-Control`; following the `authorityInfoAccess` extension of a CRL (RFC 5280 5.2.7: its
+`caIssuers` locations are certificates of the CRL issuer; `FetchOptions::crl_issuers` is where they are taken from instead).
 
 ### `https`
 
@@ -170,3 +178,104 @@ with an opaque certificate and an authenticator that accepts or rejects: they sh
 is honoured, not that a real server's certificate is validated (`AGENTS.md` invariant 10: no third-party peer in the dev set).
 A response cut without `close_notify` is read as the end of the stream; the HTTP framing (a length, the last chunk) and the DER
 structure of a CRL or OCSP response then say whether it was complete.
+
+## caIssuers: certificates for the pool (2026-12-05)
+
+Owner goal, first item: path building from `authorityInfoAccess` `id-ad-caIssuers` (RFC 5280 4.2.2.1; RFC 4158 6.3: "strongly
+encouraged to support AIA, especially the HTTP transport"). The search is `certpath::path_build` in the core
+(`docs/notes/pathbuild.md`); the fetching is `extras/certpath-fetch`:
+
+- **What comes back is untrusted data and only enters the pool.** The URL was chosen by the issuer of a certificate that is not
+  yet validated, and the server answers as it likes. A fetched certificate is never an anchor (the test
+  `build::a_fetched_certificate_is_never_a_trust_anchor` builds the attack: the leaf's location serves a chain to a root with
+  the anchor's name and another key; with no anchor of that name the path ends in a dead end that says "self-signed and not an
+  anchor", and with the real anchor the signature is rejected at the first certificate). Every signature of every fetched
+  certificate is checked by `certpath::validate` from the anchor, like any other. RFC 4158 8.1 paragraph 1 is why the anchors are
+  the only data that needs protecting; this package never writes one.
+- **`cms::certificates_of`** reads the "certs-only" message of RFC 5280 4.2.2.1 paragraph 13 and 14 (MUST accept the single
+  certificate, SHOULD accept the message; "BER or DER encoded"). RFC 5652 is the syntax: `ContentInfo` (3), `SignedData` (5.1),
+  the degenerate case (5.2 paragraph 8: no signers, `id-data`, the content omitted), `CertificateChoices` and `CertificateSet`
+  (10.2.2, 10.2.3). Only the degenerate message is read, and a message with signers or content is refused as `NotCertsOnly`
+  rather than half-read. The X.509 members are returned as encoded in the message; `extendedCertificate`, the attribute
+  certificates and `other` are skipped and counted, `crls` ignored; at most 64. The reader is berkit's BER mode (definite and
+  indefinite lengths, nesting limited to 12). Evidence: three messages OpenSSL 3.5.6 wrote (`tests/data/caissuers/gen.sh`), a
+  hand-built BER one with indefinite lengths, refusals for every structural fault, every truncation and byte flip.
+- **`issuers::fetch_issuers`** fetches one URI with the HTTP client (address policy, redirects, size cap 1 MiB, status 200
+  only). The body is a certificate if it reads as one (`x509kit::read_with`), else a certs-only message; **the content decides**
+  (paragraph 15: "should not depend solely on the presence of the correct media type"). The types accepted
+  (`application/pkix-cert`, `application/pkcs7-mime` as RFC 5280 names them, and `application/x-pkcs7-mime`,
+  `application/x-x509-ca-cert`, `application/octet-stream` as servers use) are a filter on what is not a certificate at all
+  (`text/html` with a 200 and an error page), and a response with no type is allowed unless the caller says not. PEM is refused
+  whatever the type says: paragraph 13 says DER.
+- **`issuers::fetch_issuer_pool`** decides which gaps to ask about: for each certificate whose issuer is neither an anchor nor a
+  known certificate (a candidate whose `subjectKeyIdentifier` differs from the certificate's `authorityKeyIdentifier` does not
+  count as the issuer, so a decoy in the pool does not stop the lookup: RFC 4158 5.3 makes identifiers hints for the search, not
+  for this) and which is not self-issued, ask the locations in order until one gives a certificate whose subject is that issuer,
+  and repeat for what came back; budgets: 4 rounds, 16 URIs, 64 certificates in the pool, each URI once by its normalized text.
+  It does **not** fetch when the issuer's name is known: a pool certificate of the right name and the wrong key (no identifiers
+  to tell) is tried by the search, and if it fails the location is not consulted. That is the one gap of this version
+  (a cross-certificate for an anchor's name is the same case); `PoolOptions` has no "always" mode yet.
+- **`build::fetch_and_build_and_check`** is the convenience of the owner's list: pool, search, per candidate path the
+  revocation information of that path (`fetch_and_check`) and the validation. It returns what it owns (the path as DER, the
+  failure, the fetched certificates and CRLs, the events), because the policy output of `validate` borrows the fetched
+  certificates; a caller who wants the `Output` calls `validate` again on `BuildChecked::path`, or composes the pieces as the
+  command line does.
+
+The events of the pool (`IssuerEvent`) record what was asked and why it failed, with no copy of anything a server sent.
+
+## Indirect CRLs (2026-12-05)
+
+RFC 5280 5.2.5 and 6.3.3 (b) (1), (f) are the core's (`crl::a_delegated_indirect_crl_is_used_when_its_issuer_is_certified_for_it`);
+what was missing was the fetch side. Now, in `fetch_revocation` and `fetch_and_check`:
+
+- the CRL is fetched from the point as before, and **classified**: an indirect CRL is one fetched from a distribution point that
+  names a `cRLIssuer` (`Fetched::via_crl_issuer`) or that asserts `indirectCRL` in its `issuingDistributionPoint`. It is the
+  CA's own for a certificate when its issuer is that certificate's issuer (a CA may assert indirectCRL on its own CRL); it is
+  another's otherwise. `Fetched::origins` records for which certificate each CRL was fetched, so a CRL can be the CA's own for
+  one and another's for a second;
+- for another's, a **path from the anchor to the CRL issuer** is built by `certpath::path_build` (at most 8 candidate paths,
+  depth 8, `validate` without revocation as `try_path`: the checker checks revocation) from `FetchOptions::crl_issuers` and the
+  certificates of the path being checked, and the CRL goes to the checker as `CrlInput::delegated(der, path)`;
+  `fetch_and_build_and_check` offers its whole pool as `crl_issuers` when the caller gives none;
+- the revocation information of that issuer path is fetched too (the core validates the path with a nested checker over the
+  same CRLs, 6.3.3 (f)), two levels deep (the core's own depth is three);
+- when no path is found the CRL is withheld (`Fetched::refused_indirect`, `Event::CrlIssuerUnknown`) and the status stays
+  unknown: hard failure by default. Fail closed: a hostile server cannot make a CRL count by being named. The cases tested:
+  a CRL at the signer's point that does not assert `indirectCRL`, another issuer's CRL substituted, junk, a signer not
+  certified from the anchor, one whose certificate expired, one without `cRLSign` (RFC 10007), one that is itself on the root's
+  CRL, and the signer's own pointer that cannot be had.
+
+**Provenance of the fixtures:** the indirect CRLs are built with the repository's test writer
+(`tests/support/crl_builder.rs`). OpenSSL's `openssl ca -gencrl` can set `indirectCRL` through `crl_extensions`
+(`issuingDistributionPoint`) but cannot write the `certificateIssuer` entry extension that attributes an entry to another CA's
+certificate, which is the case that matters, so no OpenSSL oracle exists for the whole; the CRL parsing and the signature are
+the core's, which has OpenSSL-built CRLs for the direct case (`docs/notes/oracles.md`).
+
+## LDAP and FTP: the decision and the plan (2026-12-05)
+
+RFC 5280 names `ldap` URIs for CRLs (4.2.1.13 paragraph 5) and `caIssuers` (4.2.2.1 paragraph 12, 17: at least one location
+SHOULD be an HTTP or LDAP URI), and `ftp` for both. Decision:
+
+- **FTP is refused for good** with a typed reason (`CrlError::Ftp`, `IssuerError::Ftp`, whatever the case of the scheme, nothing
+  sent): an unauthenticated FTP data connection chosen by a certificate is the worst address-policy case (a second connection to
+  a server-named address, PORT and PASV), and RFC 5280 asks for HTTP or LDAP at least (4.2.2.1 paragraph 17).
+- **LDAP is not built in this change**, as a typed refusal (`CrlError::Ldap`, `IssuerError::Ldap`) with an open row
+  (`ROADMAP.md` M11, stub `certpath-fetch/ldap::an_ldap_url_is_searched_anonymously_and_the_der_values_of_its_attributes_are_read`).
+  It is more than a day's work done properly: a BER writer for the `LDAPMessage` envelope, `BindRequest` and `SearchRequest`, a
+  reader for `BindResponse`, `SearchResultEntry`, `SearchResultDone` (and referrals, which must be refused, not followed), the
+  URL of RFC 4516 with percent-decoding and the extension rule (a critical unknown extension means the URL is not processed),
+  a mock LDAP server with hostile responses (overlong lengths, endless entries, wrong message ids, a result code per error),
+  mutation checks, and a reading of RFC 4511 (4.1.1 to 4.5.3) and RFC 4523 that this change did not have time for.
+- **The plan.** Feature `ldap` of `extras/certpath-fetch`, off by default, no new dependency (berkit's BER). `ldap_url::parse`
+  (RFC 4516 2 and 3: default scope `base`, default filter `(objectClass=*)`, attributes as given; any other filter than the
+  default or an extension that is critical is refused with a typed reason, so no RFC 4515 filter parser is needed); `ldap::search`
+  over the client's `connect` (the same address policy, so a certificate cannot point it at the host's network; port 389; no
+  StartTLS and no `ldaps`, which is no LDAP URL scheme: the data is public and signature-checked, as for HTTP); an
+  anonymous simple bind (version 3, empty name and password), one search with `sizeLimit` and `timeLimit` set, `derefAliases`
+  never, `typesOnly` false; entries decoded for the requested attributes only; the values are DER, read with
+  `x509kit::read_with` or `read_crl_with` and handed to the same paths as the HTTP ones (`cACertificate;binary` a certificate,
+  `crossCertificatePair;binary` a `CertificatePair` whose `forward` and `reverse` members are certificates, RFC 4523;
+  `certificateRevocationList;binary` and `deltaRevocationList;binary` CRLs); caps on the message length (the BER header
+  is read before the body), on the entries (16) and values (64), a total deadline; a result code other than success, a
+  referral, an unsolicited notification and an unexpected message id are errors. Tests: a loopback LDAP server in
+  `tests/support`, hostile as the HTTP ones are. The row's effort is M.

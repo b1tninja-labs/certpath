@@ -192,7 +192,7 @@ current), RFC 9637 (INFORMATIONAL, current, updates RFC 3849). The note `fetch.m
 | RFC 6890 §2.2.2, §2.2.3 | 292-1106 | the IPv4 and IPv6 special-purpose registries, the Global column |
 | RFC 9637 §6 | line 137 (grep) | 3fff::/20, documentation |
 
-**Unread:** RFC 8190 (updates RFC 6890); RFC 9111 (caching); RFC 9110 sections other than those above; RFC 9112 section 9; RFC 4516.
+**Unread:** RFC 8190 (updates RFC 6890); RFC 9111 (caching); RFC 9110 sections other than those above; RFC 9112 section 9; RFC 4516 except section 2 (see below).
 
 ## The command line (`extras/certpath-cli`)
 
@@ -200,4 +200,20 @@ current), RFC 9637 (INFORMATIONAL, current, updates RFC 3849). The note `fetch.m
 |---|---|---|
 | RFC 3339, Date and Time on the Internet: Timestamps (2002-07, PROPOSED STANDARD, current) | the `--time` argument | **Status** and **Read:** 5.6 (cite: `RFC 3339 §5.6 "Internet Date/Time Format"`), lines 406-462. The command line accepts the ABNF of `date-time` with the lower-case `t` and `z` the NOTE allows, and refuses a leap second (`:60`) and years before 1970; `a space instead of T` (5.6 NOTE) is refused. |
 | RFC 7468, Textual Encodings of PKIX, PKCS, and CMS Structures (2015-04, PROPOSED STANDARD, current) | the PEM files the command reads: labels `CERTIFICATE`, `X509 CRL`, and the `PRIVATE KEY` family it refuses | **Status** only (`rfc_info` 2026-12-05); the grammar and labels were read for `pemkit`, whose reader it uses (`pemkit` `src/label.rs`). `OCSP RESPONSE` is the OpenSSL label and is not an RFC 7468 label. |
+
+## Path building and caIssuers (`src/path_build.rs`, `extras/certpath-fetch`, 2026-12-05)
+
+Every entry was read through `primarysource`; status was confirmed with `rfc_info` first. `docs/notes/pathbuild.md` and
+`docs/notes/fetch.md` have the choices and what was not read.
+
+| Document | Used for | State |
+|---|---|---|
+| RFC 4158, Internet X.509 PKI: Certification Path Building (2005-09, INFORMATIONAL, current, no errata as of 2026-10-29) | the guidance for the search | **Status** and **Read:** 3.5 paragraphs 1 to 6 and 3.5.1 to 3.5.10 (lines 2606-2925, the sorting methods and which may eliminate); 5, 5.1 to 5.4 (3601-3768: dead ends, loops, key identifiers, name encoding); 6.3 (3910-3946); 8.1 (4179-4247). **Unread:** 1 and 2 (the algorithms and the decision tree), 3.1 to 3.4, 3.5.10 from paragraph 4, 3.5.11 on, 3.6, 4, 6.1, 6.2, 6.4 to 6.7, 7, 8.2 |
+| RFC 5280 §4.2.2.1 (2766-2894) | `id-ad-caIssuers`: the locations and what they point at, the media types | **Read** in full (paragraphs 1 to 20) |
+| RFC 5652, Cryptographic Message Syntax (2009-09, INTERNET STANDARD, current) | the "certs-only" message | **Status** and **Read:** 3 (349-378: `ContentInfo`), 5.1 (487-603: `SignedData`), 5.2 (604-723: the degenerate case, paragraph 8), 10.2.2 (2087-2131: `CertificateChoices`), 10.2.3 (2132-2149); `id-data` by `rfc_grep` (4 paragraph 2). 2 errata on file, none on these sections |
+| RFC 5272, Certificate Management over CMS (2008-06, PROPOSED STANDARD, **OBSOLETE**, superseded by RFC 10002) | where "certs-only" is named as the simple PKI response | **Status:** obsoleted by RFC 10002. **Read:** 2 paragraphs 6 to 8 only (the term). 1 erratum verified on section 2, not read |
+| RFC 2797, Certificate Management Messages over CMS (2000-04, PROPOSED STANDARD, **OBSOLETE**, obsoleted by RFC 5272, replacement RFC 10002 via RFC 5272) | named by RFC 5280 4.2.2.1 paragraph 13 for the certs-only message | **Status** only; never cite for the syntax |
+| RFC 4516, LDAP: Uniform Resource Locator (2006-06, PROPOSED STANDARD, current) | the plan for LDAP (not built) | **Status**, and **Read:** 2 and 2.1 (88-247: the ABNF, the extensions rule) |
+| RFC 4511, LDAP: The Protocol (2006-06, PROPOSED STANDARD, current) | the plan for LDAP (not built) | **Status** only (obsoletes RFC 2251, 2830, 3771; 7 verified errata, not read). Unread |
+| RFC 4523, LDAP Schema Definitions for X.509 Certificates (2006-06, PROPOSED STANDARD, current) | the attribute names of the plan | **Status** only (2 verified errata, not read). Unread |
 

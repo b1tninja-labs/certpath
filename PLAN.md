@@ -50,7 +50,7 @@ Out, deliberately, with the reason:
 |---|---|
 | A maximal X.509 parser | `x509kit` reads the certificate fields and decodes the extensions; certpath adds none (D2 answered: the decoders live in x509kit). |
 | Own cryptography | The portfolio's primitives are in `tlskit`; the verifier trait keeps `certpath` free of them. |
-| Path building and AIA fetching | RFC 5280 section 6.1 says the procedure for obtaining the path is outside its scope; the caller supplies the path. |
+| AIA fetching | RFC 5280 section 6.1 says the procedure for obtaining the path is outside its scope; the caller supplies the path. The pure search for one (`path_build`, RFC 4158) was added 2026-12-05 by owner goal; fetching `caIssuers` is `extras/certpath-fetch`. |
 | CRL and OCSP parsing, fetching and validation (section 6.3) | Revocation inputs are the caller's; building a CRL checker doubles the project. RFC 10007 matters to whoever builds one. |
 | The RFC 5280 valid_policy_tree | RFC 9618 section 5.6 deprecates it: its size is exponential, the source of CVE-2023-0464 and CVE-2023-23524. |
 | IDNA conversion | Certificates hold A-labels (RFC 9549 section 2.3); the caller supplies A-labels (D9). |
@@ -130,5 +130,6 @@ start once M1 exists.
 
 ## Non-goals
 
-I/O, sockets, a certificate parser beyond section 6's needs, path building, CRL and OCSP processing, a certificate
-store, a CLI, TLS, and any dependency that is not a first-party sibling.
+I/O, sockets, a certificate parser beyond section 6's needs, CRL and OCSP processing, a certificate
+store, a CLI, TLS, and any dependency that is not a first-party sibling. (Pure path building joined the core
+on 2026-12-05 by owner goal; the CRL checker, the CLI and the fetching package also came later, each as its own package or module.)

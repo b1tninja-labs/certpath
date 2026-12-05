@@ -12,8 +12,9 @@ Status (2026-12-04): the spine plus milestones M1 to M5 in part are built: `vali
 exactly which rows are `[ok]`. A path that carries an extension whose processing is not built is refused, never accepted.
 
 The crate is a no-I/O core. The caller supplies the certificates, the trust anchors, the validation time, the policy
-inputs, the revocation answers and the signature verifier. Sockets, clocks, files, certificate stores, path building
-and CRL or OCSP fetching stay out of the core.
+inputs, the revocation answers and the signature verifier. Sockets, clocks, files, certificate stores and the fetching of
+certificates, CRLs and OCSP responses stay out of the core; the pure search for a path (`src/path_build.rs`, RFC 4158, owner
+goal 2026-12-05) is in it.
 
 ## Commands
 
@@ -64,8 +65,10 @@ NIST PKITS runs only with `CERTPATH_PKITS_DIR` set to the extracted corpus (see
    answer yields a typed `Error` and no usable output. Errors name a step and an index and never copy input.
 6. **`unsafe` is forbidden** by the lint table; the crate is `no_std` with `alloc`. Do not use `std` in `src`.
 7. **No clock, no network, no filesystem.** Time is an input. Trust anchors are inputs. Revocation answers are inputs.
-8. **Scope is section 6.** No maximal X.509 parser, no path building, no CRL parsing, no certificate store, no
-   cryptography. `PLAN.md` lists what is deliberately not built and why.
+8. **Scope is section 6.** No maximal X.509 parser, no certificate store, no cryptography. Path building is the one
+   addition (owner goal 2026-12-05): `path_build` is pure (no I/O, no store, no fetch), treats its pool as untrusted data
+   that is never an anchor, and hands every candidate path to the caller's validation; where certificates come from is
+   `extras/certpath-fetch`. `PLAN.md` lists what is deliberately not built and why.
 9. **The name is not cleared to publish.** `publish = false` stays until `ROADMAP.md` D11 is decided.
 10. **No third-party peer exists in the dev set.** Conformance evidence is NIST PKITS, x509-limbo, RFC 5280 appendix C
     and the crate's own constructed paths. Say so in a note rather than claiming interoperability.

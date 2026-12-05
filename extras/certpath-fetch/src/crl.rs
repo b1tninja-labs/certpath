@@ -69,7 +69,11 @@ impl FetchedCrl {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CrlError {
-    /// The URI is not an `http` or `https` URL (an `ldap` or `ftp` URI is not fetched here).
+    /// An `ldap` URI (RFC 4516): not fetched by this build (`docs/notes/fetch.md`).
+    Ldap,
+    /// An `ftp` URI: never fetched.
+    Ftp,
+    /// The URI is not an `http` or `https` URL, nor an `ldap` or `ftp` one.
     UnsupportedScheme,
     /// The URI is not usable.
     Url(UrlError),
@@ -94,6 +98,8 @@ pub enum CrlError {
 impl fmt::Display for CrlError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Ldap => "an ldap URI: not fetched",
+            Self::Ftp => "an ftp URI: not fetched",
             Self::UnsupportedScheme => "the URI is not an http or https URL",
             Self::Url(_) => "the URI is not usable",
             Self::Http(_) => "the HTTP exchange failed",
@@ -121,7 +127,11 @@ pub fn fetch_crl(
     policy: &CrlPolicy,
 ) -> Result<FetchedCrl, CrlError> {
     let url = Url::parse(uri).map_err(|e| match e {
-        UrlError::Scheme => CrlError::UnsupportedScheme,
+        UrlError::Scheme => match crate::url::unsupported_scheme(uri) {
+            crate::url::UnsupportedScheme::Ldap => CrlError::Ldap,
+            crate::url::UnsupportedScheme::Ftp => CrlError::Ftp,
+            crate::url::UnsupportedScheme::Other => CrlError::UnsupportedScheme,
+        },
         e => CrlError::Url(e),
     })?;
     let response = client

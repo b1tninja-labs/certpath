@@ -6,7 +6,7 @@ excluded, only prioritised. The three tables here say, statement by statement, w
 
 | File | Rows | ok | partial | open | na | deviation |
 |---|---|---|---|---|---|---|
-| rfc5280.tsv | 344 | 207 | 16 | 0 | 121 | 0 |
+| rfc5280.tsv | 344 | 208 | 16 | 0 | 120 | 0 |
 | rfc9525.tsv | 34 | 18 | 0 | 0 | 16 | 0 |
 | rfc6960.tsv | 46 | 33 | 3 | 0 | 10 | 0 |
 
@@ -93,8 +93,12 @@ Not tabulated as a row, because the text is not a statement of this specificatio
 - RFC 4518 matching rules other than caseIgnoreMatch for attribute types the validator does not know (7.1 paragraph 2 makes
   them optional), and Unicode code points assigned after 3.2.0 in names (D3; the RFC 8264 successor of RFC 3454 is not
   adopted).
-- The CRL issuer path is a caller input (`CrlInput::delegated`); building it is path building, which section 8 of
-  `AGENTS.md` keeps out of the core.
+- The CRL issuer path is a caller input (`CrlInput::delegated`); the fetching package builds it for the CRLs it fetches
+  (`certpath::path_build`, 2026-12-05; `docs/notes/fetch.md`, "Indirect CRLs"). A caller who brings its own indirect CRL
+  still brings the path, or builds it with `path_build`.
+- Path building (RFC 4158, informational: no statements in the tables) is `certpath::path_build`; `caIssuers` fetching
+  is the fetching package's (RFC 5280 4.2.2.1 paragraph 14 is `ok`); `ldap` locations are not fetched, a typed refusal and an
+  open row of `ROADMAP.md` M11.
 - DSA with SHA-1 for OCSP responses (6960 section 4.3 SHOULD): the tlskit adapter does not map DSA (D4).
 
 ## Keeping it true

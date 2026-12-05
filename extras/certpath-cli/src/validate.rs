@@ -2,18 +2,17 @@
 //! supplied revocation data, check the hostname, print the report and pick the exit code.
 //!
 //! The chain file holds the target first (the order of a TLS `certificate_list`); the other certificates of the chain
-//! file and the `--intermediate` files are a pool. The tool builds the path from the target upwards: at each step it
-//! takes the first certificate of the pool whose subject is the issuer of the one below (RFC 5280 7.1 name matching),
-//! until the issuer is a trust anchor. There is no backtracking: where two pool certificates carry the same subject
-//! the first one wins, so give the exact chain in that case. Building is a convenience of the tool; the validation of
-//! the path it built is certpath's.
+//! file and the `--intermediate` files are a pool. The path is built by `certpath::path_build` (RFC 4158): a depth-first
+//! search over the pool by the RFC 5280 7.1 name match, with backtracking, every candidate path validated with the
+//! real verifier and the revocation data, the first that validates taken and the deepest failure reported when none
+//! does. A certificate of the pool is never an anchor.
 
 use std::io::Write;
 use std::net::IpAddr;
 
 use certpath::hostname::{self, Options, Reference};
-use certpath::names::dn_matches_with;
 use certpath::ocsp::{Error as OcspError, Expected, Issuer, check_response};
+use certpath::path_build::{self, Limits, NoPath};
 use certpath::policy::UserPolicySet;
 use certpath::revocation::RevocationStatus;
 use certpath::{
@@ -31,6 +30,8 @@ use crate::{EXIT_CANNOT_DECIDE, EXIT_INVALID, EXIT_USAGE, EXIT_VALID, timefmt};
 const MAX_NOTES: usize = 20;
 /// The most policies or warnings listed.
 const MAX_LISTED: usize = 20;
+/// The most candidate paths validated (each with the revocation data, fetched when asked): the budget of the path search.
+const MAX_PATHS_TRIED: usize = 16;
 
 macro_rules! say {
     ($out:expr, $($t:tt)*) => {{ let _ = writeln!($out, $($t)*); }};
@@ -94,61 +95,6 @@ fn parse_oid(text: &str) -> Option<Vec<u64>> {
     (valid && arcs != [2, 5, 29, 32, 0]).then_some(arcs)
 }
 
-fn matches(a: x509kit::Name<'_>, b: x509kit::Name<'_>, inputs: &Inputs<'_>) -> bool {
-    dn_matches_with(a, b, inputs.name_options()).unwrap_or(false)
-}
-
-/// Why no path could be built.
-enum BuildFail {
-    TargetIsAnchor,
-    NoIssuer { position: usize, self_signed: bool },
-    TooLong,
-}
-
-type Built<'a> = (Vec<CertView<'a>>, Vec<usize>);
-
-fn build<'a>(
-    target: &CertView<'a>,
-    pool: &[CertView<'a>],
-    anchors: &[CertView<'a>],
-    inputs: &Inputs<'_>,
-) -> Result<Built<'a>, BuildFail> {
-    if anchors.iter().any(|a| a.der() == target.der()) {
-        return Err(BuildFail::TargetIsAnchor);
-    }
-    let mut chain = vec![*target];
-    let mut cur = *target;
-    loop {
-        let candidates: Vec<usize> = anchors
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| matches(a.subject(), cur.issuer(), inputs))
-            .map(|(i, _)| i)
-            .collect();
-        if !candidates.is_empty() {
-            return Ok((chain, candidates));
-        }
-        if chain.len() >= inputs.max_path_len {
-            return Err(BuildFail::TooLong);
-        }
-        let next = pool.iter().find(|p| {
-            !chain.iter().any(|c| c.der() == p.der()) && matches(p.subject(), cur.issuer(), inputs)
-        });
-        match next {
-            Some(p) => {
-                chain.push(*p);
-                cur = *p;
-            }
-            None => {
-                return Err(BuildFail::NoIssuer {
-                    position: chain.len() - 1,
-                    self_signed: matches(cur.subject(), cur.issuer(), inputs),
-                });
-            }
-        }
-    }
-}
-
 /// What one try of the path with one candidate anchor produced.
 struct Attempt<'p> {
     anchor: usize,
@@ -167,6 +113,10 @@ pub(crate) struct Context<'p> {
     pub(crate) verifier: &'p TlskitVerifier,
     pub(crate) fetch_crl: bool,
     pub(crate) fetch_ocsp: bool,
+    /// The DER of every certificate the path was searched in (the pool, what was fetched): the certificates an
+    /// indirect CRL's issuer is looked for among.
+    #[cfg(feature = "fetch")]
+    pub(crate) pool_ders: Vec<&'p [u8]>,
 }
 
 fn ocsp_error_note(file: &str, errors: &[OcspError]) -> String {
@@ -186,6 +136,7 @@ fn ocsp_error_note(file: &str, errors: &[OcspError]) -> String {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn attempt<'p>(
     ctx: &Context<'p>,
     path_views: &[CertView<'p>],
@@ -249,9 +200,16 @@ fn attempt<'p>(
 
     #[cfg(feature = "fetch")]
     let fetched = crate::fetch::fetch(ctx, path, &anchor, &mut notes);
+    // An indirect CRL goes in as a delegated CRL with the path of its issuer, one whose issuer was not found is
+    // withheld, any other is the CA's own (`Fetched::crl_inputs`).
+    #[cfg(feature = "fetch")]
+    let issuer_paths = fetched
+        .as_ref()
+        .map(certpath_fetch::check::Fetched::issuer_path_refs)
+        .unwrap_or_default();
     #[cfg(feature = "fetch")]
     if let Some(f) = &fetched {
-        crl_inputs.extend(f.crls.iter().map(|c| CrlInput::by_ca(&c.der)));
+        crl_inputs.extend(f.crl_inputs(&issuer_paths));
         records.extend(f.ocsp.iter().map(certpath_fetch::check::OcspAnswer::record));
     }
     let _ = &mut crl_inputs;
@@ -546,10 +504,10 @@ fn print_notes(out: &mut dyn Write, notes: &[String]) {
 #[allow(clippy::too_many_lines)]
 pub fn run(a: &ValidateArgs, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     #[cfg(not(feature = "fetch"))]
-    if a.fetch_crl || a.fetch_ocsp {
+    if a.fetch_crl || a.fetch_ocsp || a.fetch_issuers {
         return fail(
             err,
-            "--fetch-crl and --fetch-ocsp need a build with the `fetch` feature (cargo build --features fetch)",
+            "--fetch-crl, --fetch-ocsp and --fetch-issuers need a build with the `fetch` feature (cargo build --features fetch)",
         );
     }
     let files = a.anchors.len() + a.intermediates.len() + a.crls.len() + a.ocsp.len() + 1;
@@ -649,7 +607,32 @@ pub fn run(a: &ValidateArgs, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     if anchor_views.is_empty() {
         return fail(err, "no readable trust anchor certificate");
     }
+    // `--fetch-issuers`: the pool is completed from the caIssuers locations of the certificates whose issuer is not
+    // known. Untrusted data: it only joins the pool.
+    #[cfg(feature = "fetch")]
+    let issuer_raw: Vec<Vec<u8>> = match (a.fetch_issuers, chain_raw.first()) {
+        (true, Some((_, target_der))) => {
+            let others: Vec<&[u8]> = pool_raw
+                .iter()
+                .chain(chain_raw.iter().skip(1))
+                .map(|(_, d)| d.as_slice())
+                .collect();
+            let anchor_set: Vec<TrustAnchor<'_>> = anchor_views
+                .iter()
+                .map(TrustAnchor::from_certificate)
+                .collect();
+            crate::fetch::issuers(target_der, &others, &anchor_set, &inputs, &mut notes)
+        }
+        _ => Vec::new(),
+    };
+    #[cfg(not(feature = "fetch"))]
+    let issuer_raw: Vec<Vec<u8>> = Vec::new();
     let mut pool_views = Vec::new();
+    for der in &issuer_raw {
+        if let Ok(v) = CertView::read(der, &read_policy) {
+            pool_views.push(v);
+        }
+    }
     for (f, der) in pool_raw.iter().chain(chain_raw.iter().skip(1)) {
         match CertView::read(der, &read_policy) {
             Ok(v) => pool_views.push(v),
@@ -704,45 +687,10 @@ pub fn run(a: &ValidateArgs, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         host_text = Some(t);
     }
 
-    let built = build(&target, &pool_views, &anchor_views, &inputs);
-    let (chain_views, candidates) = match built {
-        Ok(b) => b,
-        Err(f) => {
-            say!(out, "target: {}", show::name(target.subject(), latin1));
-            let why = match f {
-                BuildFail::TargetIsAnchor => {
-                    "the target is itself a trust anchor: validate a certificate issued below it"
-                        .to_string()
-                }
-                BuildFail::TooLong => format!(
-                    "the chain is longer than {} certificates",
-                    inputs.max_path_len
-                ),
-                BuildFail::NoIssuer {
-                    position,
-                    self_signed: true,
-                } => format!(
-                    "certificate {position} from the target is self-signed and is not a trust anchor"
-                ),
-                BuildFail::NoIssuer {
-                    position,
-                    self_signed: false,
-                } => format!(
-                    "no issuer of the certificate {position} from the target is among the anchors or the intermediates"
-                ),
-            };
-            say!(out, "path: cannot be built: {why}");
-            if let Some(t) = &host_text {
-                say!(out, "{t}");
-            }
-            print_notes(out, &notes);
-            say!(out, "verdict: INVALID (no path)");
-            return EXIT_INVALID;
-        }
-    };
-    let path_views: Vec<CertView<'_>> = chain_views.iter().rev().copied().collect();
-    let path: Vec<&[u8]> = path_views.iter().map(CertView::der).collect();
-
+    let anchor_set: Vec<TrustAnchor<'_>> = anchor_views
+        .iter()
+        .map(TrustAnchor::from_certificate)
+        .collect();
     let ctx = Context {
         inputs,
         anchors: &anchor_views,
@@ -753,20 +701,75 @@ pub fn run(a: &ValidateArgs, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         verifier: &verifier,
         fetch_crl: a.fetch_crl,
         fetch_ocsp: a.fetch_ocsp,
+        #[cfg(feature = "fetch")]
+        pool_ders: pool_views.iter().map(CertView::der).collect(),
     };
-    let mut chosen: Option<Attempt<'_>> = None;
-    for &ai in &candidates {
-        let at = attempt(&ctx, &path_views, &path, ai);
-        let ok = at.result.is_ok();
-        if chosen.is_none() || ok {
-            chosen = Some(at);
+    // `certpath::path_build`: depth first with backtracking over the pool; every candidate path is validated with
+    // the revocation data (so that a path that fails is backed out of), the first valid one wins, and when none is
+    // the deepest failure is what is reported.
+    let limits = Limits {
+        max_attempts: MAX_PATHS_TRIED,
+        ..Limits::DEFAULT
+    };
+    let search = path_build::find(
+        &target,
+        &pool_views,
+        &anchor_set,
+        &ctx.inputs,
+        &limits,
+        |candidate| {
+            let path = candidate.path();
+            let at = attempt(&ctx, &candidate.certificates, &path, candidate.anchor);
+            (at.result.as_ref().map(|_| ()).map_err(|e| *e), at)
+        },
+    );
+    let (path_views, at) = match search {
+        Ok(found) => (found.candidate.certificates, found.value),
+        Err(not_found) => {
+            if let Some(best) = not_found.best {
+                if not_found.exhausted {
+                    notes.push(format!(
+                        "path search stopped at its budget after {} candidate path(s): the deepest failure is shown",
+                        not_found.attempts
+                    ));
+                }
+                (best.candidate.certificates, best.value)
+            } else {
+                say!(out, "target: {}", show::name(target.subject(), latin1));
+                let why = match not_found.reason {
+                    NoPath::TargetIsAnchor => {
+                        "the target is itself a trust anchor: validate a certificate issued below it"
+                            .to_string()
+                    }
+                    NoPath::TooLong => format!(
+                        "the chain is longer than {} certificates",
+                        ctx.inputs.max_path_len
+                    ),
+                    NoPath::NoIssuer {
+                        position,
+                        self_signed: true,
+                    } => format!(
+                        "certificate {position} from the target is self-signed and is not a trust anchor"
+                    ),
+                    NoPath::Exhausted => format!(
+                        "the search stopped at its budget ({} certificates entered) before a path reached an anchor",
+                        not_found.steps
+                    ),
+                    // AllFailed has a best failure; the rest is a missing issuer.
+                    NoPath::NoIssuer { position, .. } => format!(
+                        "no issuer of the certificate {position} from the target is among the anchors or the intermediates"
+                    ),
+                    _ => "no path reaches a trust anchor".to_string(),
+                };
+                say!(out, "path: cannot be built: {why}");
+                if let Some(t) = &host_text {
+                    say!(out, "{t}");
+                }
+                print_notes(out, &notes);
+                say!(out, "verdict: INVALID (no path)");
+                return EXIT_INVALID;
+            }
         }
-        if ok {
-            break;
-        }
-    }
-    let Some(at) = chosen else {
-        return fail(err, "internal: no anchor candidate");
     };
     notes.extend(at.notes.iter().cloned());
 

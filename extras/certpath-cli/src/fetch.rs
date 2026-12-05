@@ -4,10 +4,11 @@
 //! and use plain HTTP only (the `https` feature of certpath-fetch is not enabled here). What is fetched is checked
 //! like a file (`certpath::CrlChecker`, `certpath::ocsp`); the hard-fail default applies.
 
-use certpath::{MissingInfo, TrustAnchor};
+use certpath::{Inputs, MissingInfo, TrustAnchor};
 use certpath_fetch::check::{FetchOptions, Fetched, Sources, fetch_revocation};
 use certpath_fetch::crl::CrlCache;
 use certpath_fetch::http::{Client, Config};
+use certpath_fetch::issuers::{IssuerEvent, PoolOptions, fetch_issuer_pool};
 use certpath_tlskit::TlskitDigests;
 
 use crate::args::RevocationMode;
@@ -39,6 +40,8 @@ pub(crate) fn fetch<'p>(
         } else {
             MissingInfo::HardFail
         },
+        // The issuer of an indirect CRL is looked for among the certificates of the pool.
+        crl_issuers: &ctx.pool_ders,
         ..FetchOptions::default()
     };
     let fetched = fetch_revocation(
@@ -60,4 +63,34 @@ pub(crate) fn fetch<'p>(
         notes.push(show::clip(&format!("fetch [{i}]: {e:?}")));
     }
     Some(fetched)
+}
+
+/// `--fetch-issuers`: the certificates the target's `caIssuers` locations (and theirs) give, for the pool. Untrusted:
+/// they are only candidates for the path search, and the validation checks every signature from the anchor.
+pub(crate) fn issuers(
+    target: &[u8],
+    pool: &[&[u8]],
+    anchors: &[TrustAnchor<'_>],
+    inputs: &Inputs<'_>,
+    notes: &mut Vec<String>,
+) -> Vec<Vec<u8>> {
+    let client = Client::new(Config::default());
+    let got = fetch_issuer_pool(
+        &client,
+        target,
+        pool,
+        anchors,
+        inputs,
+        &PoolOptions::default(),
+    );
+    notes.push(format!(
+        "fetched {} issuer certificate(s) for the pool",
+        got.fetched.len()
+    ));
+    for (i, e) in got.events.iter().take(MAX_EVENTS) {
+        if !matches!(e, IssuerEvent::NoUri) {
+            notes.push(show::clip(&format!("fetch issuers [{i}]: {e:?}")));
+        }
+    }
+    got.fetched
 }

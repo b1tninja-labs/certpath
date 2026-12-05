@@ -61,6 +61,8 @@ pub struct ValidateArgs {
     pub fetch_crl: bool,
     /// `--fetch-ocsp`.
     pub fetch_ocsp: bool,
+    /// `--fetch-issuers`.
+    pub fetch_issuers: bool,
     /// The chain file, `-` for standard input.
     pub chain: String,
 }
@@ -250,6 +252,10 @@ fn parse_validate(rest: &[String]) -> Result<Command, UsageError> {
                     no_value(&name, inline.as_ref())?;
                     a.fetch_ocsp = true;
                 }
+                "fetch-issuers" => {
+                    no_value(&name, inline.as_ref())?;
+                    a.fetch_issuers = true;
+                }
                 _ => return Err(usage(format!("unknown option --{name} for validate"))),
             },
         }
@@ -348,6 +354,7 @@ validate options (repeat an option to give several values):
   --teletex latin1      read TeletexString names as ISO 8859-1
   --allow-sha1          accept sha1WithRSAEncryption signatures
   --fetch-crl, --fetch-ocsp   fetch revocation data (network; only in a build with the `fetch` feature)
+  --fetch-issuers       fetch missing issuer certificates from caIssuers URIs (same feature)
 
 CHAIN holds the target certificate first (then any others, in any order); - is standard input.
 Exit codes: 0 valid, 1 invalid, 2 usage or unreadable input, 3 cannot decide (unsupported algorithm or construct).

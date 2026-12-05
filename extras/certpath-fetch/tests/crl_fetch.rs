@@ -165,14 +165,22 @@ fn statuses_schemes_and_sizes_are_refused() {
     // ldap, ftp and others are not fetched here.
     let s = serve_with_type("application/pkix-crl", int_crl());
     let c = client_for(&s);
-    for uri in [
-        "ldap://ldap.example/cn=CA,dc=example?certificateRevocationList;binary",
-        "ftp://ftp.example/ca.crl",
-        "file:///etc/ca.crl",
+    for (uri, why) in [
+        (
+            "ldap://ldap.example/cn=CA,dc=example?certificateRevocationList;binary",
+            CrlError::Ldap,
+        ),
+        (
+            "LDAP:///cn=CA?certificateRevocationList;binary",
+            CrlError::Ldap,
+        ),
+        ("ftp://ftp.example/ca.crl", CrlError::Ftp),
+        ("FTP://ftp.example/ca.crl", CrlError::Ftp),
+        ("file:///etc/ca.crl", CrlError::UnsupportedScheme),
     ] {
         assert_eq!(
             fetch_crl(&c, uri, now(), &CrlPolicy::default()),
-            Err(CrlError::UnsupportedScheme),
+            Err(why),
             "{uri}"
         );
     }

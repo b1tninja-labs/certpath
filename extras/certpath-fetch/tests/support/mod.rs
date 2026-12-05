@@ -285,3 +285,45 @@ pub fn data(path: &str) -> Vec<u8> {
     let full = format!("{}/../../tests/data/{path}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&full).unwrap_or_else(|e| panic!("{full}: {e}"))
 }
+
+/// A server whose answers are filled in after it has started: a certificate names the port it will be fetched from,
+/// so the certificates are built after the server and the answers after the certificates. An unknown path is a 404.
+pub struct Routed {
+    pub server: Server,
+    routes: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+}
+
+impl Routed {
+    pub fn start() -> Self {
+        let routes: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
+        let table = routes.clone();
+        let server = Server::start(move |seen| match table.lock().unwrap().get(&seen.target) {
+            Some(raw) => Reply::Raw(raw.clone()),
+            None => Reply::Raw(response(
+                "404 Not Found",
+                &["Content-Type: text/plain"],
+                b"no",
+            )),
+        });
+        Self { server, routes }
+    }
+
+    /// The URL of `path` on this server.
+    pub fn url(&self, path: &str) -> String {
+        self.server.url(path)
+    }
+
+    /// Answer `path` with these exact octets.
+    pub fn serve_raw(&self, path: &str, raw: Vec<u8>) {
+        self.routes.lock().unwrap().insert(path.to_owned(), raw);
+    }
+
+    /// Answer `path` with 200 and this content type and body.
+    pub fn serve(&self, path: &str, content_type: &str, body: &[u8]) {
+        self.serve_raw(path, ok(content_type, body));
+    }
+
+    pub fn client(&self) -> Client {
+        client_for(&self.server)
+    }
+}

@@ -7,7 +7,7 @@ at files and read a verdict. It depends on `certpath`, `certpath-tlskit` (the re
 
     cd extras/certpath-cli
     cargo build --release            # target/release/certpath
-    cargo build --release --features fetch   # adds --fetch-crl and --fetch-ocsp (network; off by default)
+    cargo build --release --features fetch   # adds --fetch-crl, --fetch-ocsp and --fetch-issuers (network; off by default)
 
 ## Commands
 
@@ -37,15 +37,20 @@ unsupported and give exit 3), optionally verifies a hostname, and prints a per-c
 | `--teletex latin1` | read `TeletexString` names as ISO 8859-1 (otherwise a comparison needing it is refused) |
 | `--allow-sha1` | accept `sha1WithRSAEncryption` signatures (RFC 5280 appendix C needs it) |
 | `--fetch-crl`, `--fetch-ocsp` | fetch revocation data; only in a build with `--features fetch` (below) |
+| `--fetch-issuers` | complete the pool of intermediates from the `caIssuers` locations of certificates whose issuer is unknown; only in a build with `--features fetch` (below) |
 
 **The chain file** holds the target (leaf) certificate first, as a TLS `certificate_list` does; any further certificates in it
-are an unordered pool, as are the `--intermediate` files. The tool builds the path from the target upwards: it takes the
-certificate whose subject matches the issuer (the RFC 5280 7.1 name match) until the issuer is a trust anchor, and hands
-`certpath::validate` that path. There is no backtracking: where two pool certificates have the same subject the first one
-wins (give the exact chain then), and a certificate in the pool that the path does not use is ignored. `-` reads the chain
-from standard input. Anchors take precedence over the pool: a chain that carries its root still ends at the anchor you named.
-If the target is itself an anchor, or the issuer is not found, or the top of the chain is self-signed and not an anchor, the
-verdict is `INVALID (no path)` with the reason.
+are an unordered pool, as are the `--intermediate` files. The tool builds the path from the target upwards with
+`certpath::path_build` (`docs/notes/pathbuild.md`): a depth-first search over the pool by the RFC 5280 7.1 name match **with
+backtracking**, so where two pool certificates have the same subject a dead end is backed out of and the next is tried (before
+2026-12-05 the first one won and the chain had to be given exactly). Key identifiers only order the candidates, an anchor is
+tried before an intermediate, a certificate is never in the path twice (nor a name and key pair), and a certificate in the pool
+that the path does not use is ignored. Every candidate path is validated (`certpath::validate`, with the revocation data), at
+most 16 of them; the first that validates is the answer, and when none does the report is of the deepest failure. `-` reads the
+chain from standard input. Anchors take precedence over the pool: a chain that carries its root still ends at the anchor you
+named, and a certificate in the pool is never taken for an anchor. If the target is itself an anchor, or no issuer is found, or
+the top of the chain is self-signed and not an anchor, or the search stopped at its budget (32 certificates deep, 4096 entered),
+the verdict is `INVALID (no path)` with the reason.
 
 **Revocation.** With no `--crl`, `--ocsp` or fetch option, revocation is not checked (the report says `not checked`). With any,
 it is checked for every certificate of the path (`certpath::CrlChecker`), and missing or unusable information fails the path
@@ -97,12 +102,17 @@ a count; exit 1 if any certificate is unreadable.
 Off by default; needs the network. `--fetch-crl` and `--fetch-ocsp` call `certpath-fetch` with its defaults: only globally
 reachable addresses, bounded redirects, sizes and waits, plain HTTP (the `https` feature of certpath-fetch is not enabled
 here), hard failure when information is missing unless `--revocation soft`. What it fetched is added to the files given and
-checked the same way. Without the feature the options are a usage error. The tests build the feature and run the same suite;
+checked the same way. `--fetch-issuers` fetches the `id-ad-caIssuers` locations (a DER certificate or a certs-only CMS message;
+`ldap` and `ftp` locations are refused with their own reason) of the target and of what came back, for each certificate whose
+issuer is neither an anchor nor in the files, and adds the certificates to the **pool only**: they are candidates for the path
+search, never anchors, and every signature of the path is verified from the anchor you named. An indirect CRL fetched with
+`--fetch-crl` is handed to the checker with a path to its issuer built from the same pool. Without the feature the options
+are a usage error. The tests build the feature and run the same suite;
 they reach no network (`docs/notes/fetch.md`: loopback servers are certpath-fetch's own tests).
 
 ## Not done
 
-`explain REASON` (the `Reason` doc comments are the text; a table to print them is not written); path building with
-backtracking; indirect CRL issuers and a trust anchor as `TrustAnchorInfo` (RFC 5914) on the command line (the library has
-both); `--purpose`; a store of anchors (name the files). The plan row text and the tests are in `ROADMAP.md` (M11, rows
+`explain REASON` (the `Reason` doc comments are the text; a table to print them is not written); indirect CRL issuers
+from files (only the fetched ones are handled, above) and a trust anchor as `TrustAnchorInfo` (RFC 5914) on the command line
+(the library has both); `--purpose`; a store of anchors (name the files); LDAP locations (`docs/notes/fetch.md`). The plan row text and the tests are in `ROADMAP.md` (M11, rows
 `certpath-cli/*`); the mutants run are in `docs/notes/mutations-cli.md`.

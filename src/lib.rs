@@ -88,14 +88,18 @@
 //! Claimed: RFC 5280 section 6.1 (with RFC 9618 for policy, RFC 9549 and RFC 9598 for names, RFC 9608, RFC 9925 and
 //! RFC 10007 where they amend it), the section 6.3 CRL checks, RFC 6960 response checking, RFC 9525 hostname
 //! verification and RFC 5914 trust anchor formats, statement by statement in `docs/compliance/*.tsv` (as of
-//! 2026-12-05: of 344 RFC 5280 statements 207 are tested `ok` and 16 `partial`, none `open`, the other 121 do not bind a
+//! 2026-12-05: of 344 RFC 5280 statements 208 are tested `ok` and 16 `partial`, none `open`, the other 120 do not bind a
 //! validator or need I/O; RFC 9525 18 `ok` of 34; RFC 6960 33 `ok` and 3 `partial` of 46). Evidence is NIST PKITS,
 //! x509-limbo, the RFC 5280 appendix C certificates, Wycheproof vectors for the adapter and the crate's own
 //! constructed paths. **No third-party validator was run alongside it as a peer, so interoperability is not
 //! claimed**; the OpenSSL runs in `docs/notes/oracles.md` are one-off oracles on generated chains.
 //!
-//! Not claimed, and not built: path building (the caller orders the path), parsing beyond what validation reads,
-//! certificate stores, fetching CRLs or OCSP responses (the separate package `extras/certpath-fetch`), reading a clock,
+//! Path building is [`path_build`]: a pure search (RFC 4158, depth first with backtracking, a work budget) over a pool
+//! of untrusted certificates that hands each candidate path to the caller's validation; [`validate`] itself still takes the
+//! path in order and decides nothing about where it came from.
+//!
+//! Not claimed, and not built: certificate stores, fetching certificates, CRLs or OCSP responses (the separate package
+//! `extras/certpath-fetch`), parsing beyond what validation reads, reading a clock,
 //! cryptography. A path that carries an extension whose processing is not built is refused, never accepted. The strict
 //! profile is opt-in because RFC 5280 6.1 asks a validator for none of it.
 //!
@@ -125,6 +129,7 @@ pub mod inputs;
 pub mod name_constraints;
 pub mod names;
 pub mod ocsp;
+pub mod path_build;
 pub mod policy;
 pub mod profile;
 pub mod reader;

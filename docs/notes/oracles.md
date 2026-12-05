@@ -251,3 +251,19 @@ gives the same verdicts for the leaves of that chain with the CRLs fetched over 
 (`certpath-fetch/fetch_check::the_openssl_chain_gets_the_oracles_verdicts_from_crls_fetched_from_its_distribution_points`).
 No third-party HTTP peer was used: the HTTP client is checked against its own loopback servers and, for OCSP, against OpenSSL's
 responder, whose HTTP is its own (`AGENTS.md` invariant 10).
+
+## Git's OpenSSL 3.5.6: the certs-only messages and the decoy (2026-12-05)
+
+`tests/data/caissuers/gen.sh` records how the fixtures of the caIssuers work were made, once, in a scratch directory outside
+the repository, with `openssl crl2pkcs7 -nocrl -certfile ... -outform DER` (the degenerate `SignedData` of RFC 5652 5.2
+paragraph 8): `root-int-leaf.p7c` (the three certificates of `tests/data/chains`), `int.p7c` (the intermediate of
+`chains/crl`) and `root-int-with-crl.p7c` (two certificates and a CRL in the `crls [1]` field). `openssl pkcs7 -inform DER
+-print_certs` read them as three, one and three PEM blocks (the CRL is the third of the last); `certpath_fetch::cms` reads the same
+certificates, byte for byte equal to the DER fixtures they were made from
+(`certpath-fetch/cms::openssls_certs_only_messages_read_as_openssl_reads_them`). `decoy-int-ca.der` is a self-signed CA
+certificate with the subject and the `subjectKeyIdentifier` of `chains/int-ca.der` and another P-256 key (discarded), for the
+backtracking tests (`certpath-cli/cli::a_certificate_of_the_issuers_name_that_leads_nowhere_is_backed_out_of`). OpenSSL
+has no path builder with backtracking that was run as a peer here: `openssl verify` was not asked about the decoy, and no
+interoperability is claimed (`AGENTS.md` invariant 10). The indirect CRLs of `certpath-fetch/indirect_crl` are not OpenSSL's:
+`openssl ca -gencrl` cannot write the `certificateIssuer` entry extension (`docs/notes/fetch.md`, "Indirect CRLs").
+

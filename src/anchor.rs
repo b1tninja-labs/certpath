@@ -56,6 +56,13 @@ impl<'a> TrustAnchor<'a> {
         self.certificate.is_some()
     }
 
+    /// The certificate the anchor was taken from, when it was (its key identifiers and encoding are what a path
+    /// builder compares; [`crate::path_build`]).
+    #[must_use]
+    pub const fn certificate(&self) -> Option<CertView<'a>> {
+        self.certificate
+    }
+
     /// The trusted issuer name.
     #[must_use]
     pub const fn name(&self) -> Name<'a> {

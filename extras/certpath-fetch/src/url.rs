@@ -37,6 +37,32 @@ impl Scheme {
     }
 }
 
+/// What kind of URI is one that this client does not fetch: the other schemes RFC 5280 names for CRLs (4.2.1.13
+/// paragraph 5) and CA information (4.2.2.1), told apart so a caller can say which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnsupportedScheme {
+    /// `ldap` (RFC 4516 3). Not fetched: `docs/notes/fetch.md` has the decision and the plan.
+    Ldap,
+    /// `ftp`. Never fetched.
+    Ftp,
+    /// Anything else (`file`, `data`, `gopher`, no scheme at all).
+    Other,
+}
+
+/// The scheme of `uri`, read as text up to the first colon and compared without regard to case. It does not parse the
+/// rest: it is for naming why [`Url::parse`] answered [`UrlError::Scheme`].
+#[must_use]
+pub fn unsupported_scheme(uri: &str) -> UnsupportedScheme {
+    let scheme = uri.split_once(':').map_or("", |(s, _)| s);
+    if scheme.eq_ignore_ascii_case("ldap") {
+        UnsupportedScheme::Ldap
+    } else if scheme.eq_ignore_ascii_case("ftp") {
+        UnsupportedScheme::Ftp
+    } else {
+        UnsupportedScheme::Other
+    }
+}
+
 /// The host of a URL.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Host {

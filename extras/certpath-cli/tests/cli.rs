@@ -409,3 +409,70 @@ fn wildcards_are_on_by_default_and_no_wildcards_turns_them_off_in_validate() {
     ]);
     assert!(off.out.contains("does not verify"), "{}", off.out);
 }
+
+#[test]
+fn a_certificate_of_the_issuers_name_that_leads_nowhere_is_backed_out_of() {
+    // The pool lists a decoy with the intermediate's name first. A builder that takes the first certificate of the
+    // right name builds leaf, decoy, intermediate, root and fails at the decoy's signature; with backtracking
+    // (certpath::path_build) the path through the real intermediate is found and the verdict is VALID.
+    let s = Scratch::new();
+    let anchor = s.certs("root.pem", &["chains/root.der"]);
+    let decoy = s.certs("decoy.pem", &["caissuers/decoy-int-ca.der"]);
+    let chain = s.certs("chain.pem", &["chains/leaf.der", "chains/int-ca.der"]);
+    let o = run(&[
+        "validate",
+        "--anchor",
+        &anchor,
+        "--intermediate",
+        &decoy,
+        "--time",
+        T2027,
+        &chain,
+    ]);
+    assert_eq!(o.code, 0, "{}{}", o.out, o.err);
+    assert!(o.out.contains("verdict: VALID"), "{}", o.out);
+    // With the decoy alone as the only intermediate there is no path to the anchor: the deepest failure is shown.
+    let alone = s.certs("alone.pem", &["chains/leaf.der"]);
+    let o = run(&[
+        "validate",
+        "--anchor",
+        &anchor,
+        "--intermediate",
+        &decoy,
+        "--time",
+        T2027,
+        &alone,
+    ]);
+    assert_eq!(o.code, 1, "{}{}", o.out, o.err);
+    assert!(o.out.contains("INVALID"), "{}", o.out);
+}
+
+#[test]
+fn fetch_issuers_needs_the_feature_and_adds_only_candidates() {
+    let s = Scratch::new();
+    let anchor = s.certs("root.pem", &["chains/root.der"]);
+    let alone = s.certs("alone.pem", &["chains/leaf.der"]);
+    let o = run(&[
+        "validate",
+        "--anchor",
+        &anchor,
+        "--time",
+        T2027,
+        "--fetch-issuers",
+        &alone,
+    ]);
+    if cfg!(feature = "fetch") {
+        // The fixture leaf names no caIssuers location: nothing is fetched, there is no path, and nothing was trusted.
+        assert_eq!(o.code, 1, "{}{}", o.out, o.err);
+        assert!(
+            o.out.contains("fetched 0 issuer certificate(s)"),
+            "{}",
+            o.out
+        );
+        assert!(o.out.contains("verdict: INVALID (no path)"), "{}", o.out);
+    } else {
+        assert_eq!(o.code, 2);
+        assert!(o.err.contains("`fetch` feature"), "{}", o.err);
+        assert!(o.err.contains("--fetch-issuers"), "{}", o.err);
+    }
+}

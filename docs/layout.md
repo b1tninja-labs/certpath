@@ -48,6 +48,7 @@ flipping its rows in the same change.
 | `critical`, `result` | critical extensions, typed errors, outputs, the entry point | M8 |
 | `hostname` | RFC 9525 section 6 | M9 |
 | `trust_anchor_info` | RFC 5914 `TrustAnchorInfo`, `TrustAnchorChoice` and `TrustAnchorList` read from DER, `CertPathControls` mapped into the initial inputs and always enforced (`TrustAnchorInfo::anchor`; `docs/notes/trust-anchor-info.md`) | M11 |
+| `path_build` | pure certification path building (RFC 4158): a depth-first search with backtracking over an untrusted pool, loop detection, key identifiers as hints, a work budget, the deepest failure; the caller's `try_path` validates (`docs/notes/pathbuild.md`) | M11 |
 | `profile` | opt-in strict profile (`Inputs::strict_profile`): the `ub-*` upper bounds of the name attributes, AKI against the issuer SKI, and x509kit's profile lint over every certificate of the path with its mapping of findings to refusals and warnings (`profile::disposition`, `Inputs::profile_waived`; `names/transcode.rs` is the UCS-2, UCS-4 and Latin-1 Teletex transcoding of RFC 4518 2.1) | M11 |
 | `conformance`, `robustness`, `build` | corpora, sweeps, bounds, dependency checks (tests only) | M10, M1 |
 
@@ -95,4 +96,6 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `profile.md` | the strict profile: why it is off by default (RFC 5280 6.1 paragraph 3), the three layers, the mapping of the 51 findings of x509kit's lint to fatal and warning, the waivers, the real certificates that trip each finding |
 | `trust-anchor-info.md` | RFC 5914 read for `TrustAnchorInfo`, `TrustAnchorChoice` and `TrustAnchorList`: the syntax with its implicit tags, what is checked, how the controls map into the initial inputs, what is not built (CMS), the evidence |
 | `second-reader.md` | RFC 5280 6.1.1 to 6.1.5 read again against the code, one row per step with a finding and live tests; checked by `conformance::second_reader_review_of_section_6_1` |
+| `pathbuild.md` | RFC 4158 path building (`src/path_build.rs`): what was read, the search, the order, the loop rule, the work budget, what it does not do |
+| `mutations-pathbuild.md` | the mutants run against path building, the CMS certs-only reader, the caIssuers fetching, the indirect CRL handling and the command line's use of the search, and what each did |
 | `mutations-profile-ta.md` | the mutants run against the strict profile mapping, the trust anchor formats and the second reader checker, and what each did |

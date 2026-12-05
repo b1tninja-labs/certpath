@@ -30,12 +30,16 @@ use crate::ocsp::{
 };
 use crate::url::Url;
 use certpath::crl_select::{self, CrlKind, Missing, PointerSource};
+use certpath::names::dn_matches_with;
 use certpath::ocsp::{DigestProvider, Expected, Issuer, Nonce};
+use certpath::path_build::{self, Limits as BuildLimits};
 use certpath::revocation::skips_status_check;
 use certpath::{
-    CertView, CrlChecker, CrlInput, CrlSet, Inputs, MissingInfo, OcspRecord, OcspStatus, Output,
-    SignatureVerifier, TrustAnchor, validate,
+    AssumeNotRevoked, CertView, CrlChecker, CrlInput, CrlSet, Inputs, MissingInfo, OcspRecord,
+    OcspStatus, Output, SignatureVerifier, TrustAnchor, validate,
 };
+use x509kit::crl::{CrlExtension, IssuingDistributionPoint};
+use x509kit::{Extension, Policy};
 
 /// Which sources of status to use for each certificate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -77,6 +81,12 @@ pub struct FetchOptions<'a> {
     /// URI of the certificate names them. Tried, all of them, whenever a certificate without distribution points has
     /// no applicable complete CRL.
     pub extra_crl_uris: &'a [&'a str],
+    /// Certificates that may be the issuer of an indirect CRL (a distribution point with a `cRLIssuer`, or a CRL with
+    /// `indirectCRL`): the DER of each. The issuer's path to the anchor is built from them
+    /// (`certpath::path_build`) and handed to the checker as a delegated CRL (`CrlInput::delegated`, RFC 5280 6.3.3
+    /// (f)), its revocation information fetched too. Empty by default: an indirect CRL whose issuer is not found
+    /// here is not used (the path then fails hard, as for any missing information).
+    pub crl_issuers: &'a [&'a [u8]],
     /// The most rounds of select-and-fetch for one certificate (default 4).
     pub max_rounds: usize,
     /// The most CRLs fetched for one certificate (default 8): the number of requests a certificate can make is bounded.
@@ -95,6 +105,7 @@ impl Default for FetchOptions<'_> {
             ocsp_max_age: None,
             accept_unchecked_responder: false,
             extra_crl_uris: &[],
+            crl_issuers: &[],
             max_rounds: 4,
             max_crls_per_certificate: 8,
         }
@@ -169,6 +180,30 @@ pub enum Event {
         /// Why.
         error: OcspError,
     },
+    /// A CRL is indirect (its distribution point names a `cRLIssuer`, or it asserts `indirectCRL`) and its issuer is
+    /// not the issuer of the certificates it was fetched for: a path from the anchor to the CRL issuer was built and
+    /// the CRL goes to the checker as a delegated CRL.
+    CrlIssuerPath {
+        /// The CRL's URI.
+        uri: String,
+        /// The certificates of that path.
+        length: usize,
+    },
+    /// The same, and no path to the anchor could be built for the CRL issuer from [`FetchOptions::crl_issuers`] and
+    /// the path: the CRL is not handed to the checker.
+    CrlIssuerUnknown {
+        /// The CRL's URI.
+        uri: String,
+    },
+    /// What happened to a certificate of the path of a CRL issuer (the position counted in that path).
+    OnIssuerPath {
+        /// The URI of the indirect CRL whose issuer path it is.
+        crl: String,
+        /// The position in the issuer path.
+        position: usize,
+        /// What happened.
+        event: Box<Event>,
+    },
 }
 
 /// Why an OCSP answer was not obtained from one responder.
@@ -181,6 +216,16 @@ pub enum OcspError {
     Refused(certpath::ocsp::Error),
 }
 
+/// The certification path of the issuer of an indirect CRL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IssuerPath {
+    /// The index in [`Fetched::crls`] of the CRL.
+    pub crl: usize,
+    /// The DER of the certificates, in the order [`certpath::validate`] takes: the one the anchor issued first, the
+    /// CRL issuer's certificate last.
+    pub certificates: Vec<Vec<u8>>,
+}
+
 /// What was obtained for the whole path.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Fetched {
@@ -190,6 +235,46 @@ pub struct Fetched {
     pub ocsp: Vec<OcspAnswer>,
     /// `(path index, what happened)`, in order.
     pub events: Vec<(usize, Event)>,
+    /// `(index in crls, path index)`: the CRL was fetched for the certificate at that position of the path it was
+    /// gathered for (the path of the call, or the path of the issuer of an indirect CRL, whose CRLs come after it).
+    pub origins: Vec<(usize, usize)>,
+    /// `(index in crls, path index)`: the same, for the CRLs fetched from a distribution point that names a `cRLIssuer`.
+    pub via_crl_issuer: Vec<(usize, usize)>,
+    /// The paths of the issuers of the indirect CRLs that are not the certificate issuer's: each such CRL is handed
+    /// to the checker as `CrlInput::delegated` with its path.
+    pub issuer_paths: Vec<IssuerPath>,
+    /// The indices in `crls` of indirect CRLs whose issuer is not the certificate issuer's and for which no path to
+    /// the anchor was found: they are not handed to the checker.
+    pub refused_indirect: Vec<usize>,
+}
+
+impl Fetched {
+    /// The certificates of each [`IssuerPath`] as slices, in the order of [`Fetched::issuer_paths`]: what
+    /// [`CrlInput::delegated`] borrows.
+    #[must_use]
+    pub fn issuer_path_refs(&self) -> Vec<Vec<&[u8]>> {
+        self.issuer_paths
+            .iter()
+            .map(|p| p.certificates.iter().map(Vec::as_slice).collect())
+            .collect()
+    }
+
+    /// The CRLs as the checker takes them: an indirect CRL whose issuer is not the certificate issuer's goes in as
+    /// [`CrlInput::delegated`] with the path of its issuer (`paths` is [`Fetched::issuer_path_refs`]); one whose
+    /// issuer path was not found is withheld ([`Fetched::refused_indirect`]); any other is the CA's own
+    /// ([`CrlInput::by_ca`]).
+    #[must_use]
+    pub fn crl_inputs<'a>(&'a self, paths: &'a [Vec<&'a [u8]>]) -> Vec<CrlInput<'a>> {
+        let mut inputs = Vec::new();
+        for (k, c) in self.crls.iter().enumerate() {
+            if let Some(j) = self.issuer_paths.iter().position(|p| p.crl == k) {
+                inputs.push(CrlInput::delegated(&c.der, &paths[j]));
+            } else if !self.refused_indirect.contains(&k) {
+                inputs.push(CrlInput::by_ca(&c.der));
+            }
+        }
+        inputs
+    }
 }
 
 /// The result of [`fetch_and_check`].
@@ -215,6 +300,22 @@ fn nonce_of(policy: &NoncePolicy<'_>) -> Result<(Option<Vec<u8>>, bool), OcspFet
     })
 }
 
+/// How deep the issuers of indirect CRLs are followed: the issuer path of an indirect CRL of a certificate of the path
+/// (1), and the issuer path of an indirect CRL of one of those certificates (2). The core's checker goes three
+/// levels deep and no further (`certpath::crl`).
+const MAX_NESTING: usize = 2;
+
+/// What one fetching run holds together.
+struct Gather<'g> {
+    client: &'g Client,
+    cache: &'g mut CrlCache,
+    anchor: &'g TrustAnchor<'g>,
+    inputs: &'g Inputs<'g>,
+    verifier: &'g dyn SignatureVerifier,
+    digests: &'g dyn DigestProvider,
+    options: &'g FetchOptions<'g>,
+}
+
 /// Fetch what the revocation status of every certificate of `path` needs. See the module documentation.
 ///
 /// `cache` keeps the CRLs between calls. `inputs.time` is the validation time every currency check uses.
@@ -230,34 +331,209 @@ pub fn fetch_revocation(
     options: &FetchOptions<'_>,
 ) -> Fetched {
     let mut out = Fetched::default();
-    let policy = inputs.read_policy;
-    for (i, der) in path.iter().enumerate() {
-        let Ok(view) = CertView::read(der, &policy) else {
-            continue;
-        };
-        if skips_status_check(&view) {
-            out.events.push((i, Event::Skipped));
-            continue;
-        }
-        if options.sources != Sources::OcspOnly {
-            crls_for(client, cache, i, &view, inputs, options, &mut out);
-        }
-        if options.sources != Sources::CrlOnly {
-            let issuer_view = if i == 0 {
-                None
-            } else {
-                CertView::read(path[i - 1], &policy).ok()
+    let mut run = Gather {
+        client,
+        cache,
+        anchor,
+        inputs,
+        verifier,
+        digests,
+        options,
+    };
+    run.gather(path, 0, &mut out);
+    out
+}
+
+impl Gather<'_> {
+    fn names(&self, a: x509kit::Name<'_>, b: x509kit::Name<'_>) -> bool {
+        dn_matches_with(a, b, self.inputs.name_options()).unwrap_or(false)
+    }
+
+    /// The CRLs and OCSP answers of every certificate of `path`, then the issuer paths of the indirect CRLs this
+    /// brought in (one level deeper each).
+    fn gather(&mut self, path: &[&[u8]], depth: usize, out: &mut Fetched) {
+        let policy = self.inputs.read_policy;
+        let first_crl = out.crls.len();
+        for (i, der) in path.iter().enumerate() {
+            let Ok(view) = CertView::read(der, &policy) else {
+                continue;
             };
-            let (issuer, key) = match &issuer_view {
-                Some(v) => (Issuer::from_certificate(v), v.spki()),
-                None => (Issuer::from_anchor(anchor), anchor.key()),
-            };
-            ocsp_for(
-                client, i, &view, &issuer, &key, inputs, verifier, digests, options, &mut out,
-            );
+            if skips_status_check(&view) {
+                out.events.push((i, Event::Skipped));
+                continue;
+            }
+            if self.options.sources != Sources::OcspOnly {
+                crls_for(
+                    self.client,
+                    self.cache,
+                    i,
+                    &view,
+                    self.inputs,
+                    self.options,
+                    out,
+                );
+            }
+            if self.options.sources != Sources::CrlOnly {
+                let issuer_view = if i == 0 {
+                    None
+                } else {
+                    CertView::read(path[i - 1], &policy).ok()
+                };
+                let (issuer, key) = match &issuer_view {
+                    Some(v) => (Issuer::from_certificate(v), v.spki()),
+                    None => (Issuer::from_anchor(self.anchor), self.anchor.key()),
+                };
+                ocsp_for(
+                    self.client,
+                    i,
+                    &view,
+                    &issuer,
+                    &key,
+                    self.inputs,
+                    self.verifier,
+                    self.digests,
+                    self.options,
+                    out,
+                );
+            }
+        }
+        if self.options.sources != Sources::OcspOnly {
+            self.indirect(path, first_crl, depth, out);
         }
     }
-    out
+
+    /// The CRLs `first..` of `out` that are indirect and not issued by the issuer of a certificate of `path`: find
+    /// the path of the CRL issuer to the anchor and fetch the revocation information of that path.
+    fn indirect(&mut self, path: &[&[u8]], first: usize, depth: usize, out: &mut Fetched) {
+        let policy = self.inputs.read_policy;
+        for k in first..out.crls.len() {
+            let der = out.crls[k].der.clone();
+            let uri = out.crls[k].uri.clone();
+            let Ok(crl) = x509kit::crl::read_crl_with(&der, &policy) else {
+                continue;
+            };
+            let named = out.via_crl_issuer.iter().find(|(c, _)| *c == k).copied();
+            if !(named.is_some() || asserts_indirect(&crl, &policy)) {
+                continue;
+            }
+            // Whose CRL is it, for the certificates it was fetched for? The issuer's own (the CA's CRL, whatever it
+            // asserts) or another's. A CRL fetched for several certificates can be both.
+            let issuer = crl.tbs.issuer;
+            let origins: Vec<usize> = out
+                .origins
+                .iter()
+                .filter(|(c, _)| *c == k)
+                .map(|(_, i)| *i)
+                .collect();
+            let is_own = |i: usize| {
+                path.get(i)
+                    .and_then(|d| CertView::read(d, &policy).ok())
+                    .is_some_and(|v| self.names(issuer, v.issuer()))
+            };
+            if !origins.is_empty() && origins.iter().all(|&i| is_own(i)) {
+                continue;
+            }
+            let any_own = origins.iter().any(|&i| is_own(i));
+            let origin = origins.first().copied().unwrap_or(0);
+            let Some(certificates) = self.issuer_path(issuer, path) else {
+                out.events.push((origin, Event::CrlIssuerUnknown { uri }));
+                if !any_own {
+                    out.refused_indirect.push(k);
+                }
+                continue;
+            };
+            out.events.push((
+                origin,
+                Event::CrlIssuerPath {
+                    uri: uri.clone(),
+                    length: certificates.len(),
+                },
+            ));
+            let refs: Vec<&[u8]> = certificates.iter().map(Vec::as_slice).collect();
+            if depth < MAX_NESTING {
+                let before = out.events.len();
+                self.gather(&refs, depth + 1, out);
+                let tail = out.events.split_off(before);
+                for (position, event) in tail {
+                    out.events.push((
+                        origin,
+                        Event::OnIssuerPath {
+                            crl: uri.clone(),
+                            position,
+                            event: Box::new(event),
+                        },
+                    ));
+                }
+            }
+            out.issuer_paths.push(IssuerPath {
+                crl: k,
+                certificates,
+            });
+        }
+    }
+
+    /// A path from the anchor to a certificate whose subject is `crl_issuer`, built from [`FetchOptions::crl_issuers`]
+    /// and the certificates of `path` and validated (revocation not asked: the checker checks it, with the CRLs
+    /// fetched for the path).
+    fn issuer_path(&self, crl_issuer: x509kit::Name<'_>, path: &[&[u8]]) -> Option<Vec<Vec<u8>>> {
+        let policy = self.inputs.read_policy;
+        let views: Vec<CertView<'_>> = self
+            .options
+            .crl_issuers
+            .iter()
+            .chain(path.iter())
+            .filter_map(|d| CertView::read(d, &policy).ok())
+            .collect();
+        let anchors = [*self.anchor];
+        let limits = BuildLimits {
+            max_depth: 8,
+            max_attempts: 8,
+            max_steps: 256,
+        };
+        for candidate in views
+            .iter()
+            .filter(|v| self.names(v.subject(), crl_issuer))
+            .take(8)
+        {
+            let found = path_build::find(candidate, &views, &anchors, self.inputs, &limits, |c| {
+                let p = c.path();
+                let verdict = validate(
+                    &p,
+                    &anchors[c.anchor],
+                    self.inputs,
+                    self.verifier,
+                    &AssumeNotRevoked,
+                );
+                (verdict.map(|_| ()), ())
+            });
+            if let Ok(f) = found {
+                return Some(f.candidate.path().iter().map(|d| d.to_vec()).collect());
+            }
+        }
+        None
+    }
+}
+
+/// True when the CRL's `issuingDistributionPoint` asserts `indirectCRL` (RFC 5280 5.2.5).
+fn asserts_indirect(crl: &x509kit::crl::CertificateList<'_>, policy: &Policy) -> bool {
+    crl.tbs.extensions.iter().any(|e| match e {
+        Extension::Parsed(ext) => matches!(
+            CrlExtension::decode(&ext, policy),
+            Ok(CrlExtension::IssuingDistributionPoint(
+                IssuingDistributionPoint {
+                    indirect_crl: true,
+                    ..
+                }
+            ))
+        ),
+        Extension::Unparsed { .. } => false,
+    })
+}
+
+/// One CRL by its alternative routes, and whether its distribution point names a `cRLIssuer`.
+struct Group {
+    uris: Vec<String>,
+    crl_issuer: bool,
 }
 
 fn crls_for(
@@ -296,7 +572,7 @@ fn crls_for(
         let groups = groups_to_fetch(&selection, &pointers, &pool, inputs, options);
         let mut progress = false;
         for group in groups {
-            for uri in group {
+            for uri in group.uris {
                 if fetched_here >= options.max_crls_per_certificate {
                     break;
                 }
@@ -320,8 +596,17 @@ fn crls_for(
                             pool.push(crl.der.clone());
                             progress = true;
                         }
-                        if !out.crls.iter().any(|c| c.der == crl.der) {
+                        let k = if let Some(k) = out.crls.iter().position(|c| c.der == crl.der) {
+                            k
+                        } else {
                             out.crls.push(crl);
+                            out.crls.len() - 1
+                        };
+                        if !out.origins.contains(&(k, index)) {
+                            out.origins.push((k, index));
+                        }
+                        if group.crl_issuer && !out.via_crl_issuer.contains(&(k, index)) {
+                            out.via_crl_issuer.push((k, index));
                         }
                         break;
                     }
@@ -344,27 +629,41 @@ fn groups_to_fetch(
     pool: &[Vec<u8>],
     inputs: &Inputs<'_>,
     options: &FetchOptions<'_>,
-) -> Vec<Vec<String>> {
-    let mut groups: Vec<Vec<String>> = Vec::new();
+) -> Vec<Group> {
+    let plain = |uris: Vec<String>| Group {
+        uris,
+        crl_issuer: false,
+    };
+    let mut groups: Vec<Group> = Vec::new();
     for point in &selection.points {
         for m in &point.missing {
             match (m, point.distribution_point) {
                 (Missing::CompleteCrl | Missing::CompleteCrlExpired, Some(d)) => {
-                    groups.push(uris_of(pointers, PointerSource::CrlDistributionPoints, d));
+                    groups.push(Group {
+                        uris: uris_of(pointers, PointerSource::CrlDistributionPoints, d),
+                        crl_issuer: pointers
+                            .of_point(PointerSource::CrlDistributionPoints, d)
+                            .any(|p| p.crl_issuer),
+                    });
                 }
                 (Missing::CompleteCrl | Missing::CompleteCrlExpired, None) => {
-                    groups.extend(options.extra_crl_uris.iter().map(|u| vec![(*u).to_owned()]));
+                    groups.extend(
+                        options
+                            .extra_crl_uris
+                            .iter()
+                            .map(|u| plain(vec![(*u).to_owned()])),
+                    );
                 }
                 (Missing::DeltaCrl | Missing::DeltaCrlExpired, _) => {
                     let mut seen_points: Vec<usize> = Vec::new();
                     for p in pointers.of_kind(CrlKind::Delta) {
                         if !seen_points.contains(&p.distribution_point) {
                             seen_points.push(p.distribution_point);
-                            groups.push(uris_of(
+                            groups.push(plain(uris_of(
                                 pointers,
                                 PointerSource::CertificateFreshestCrl,
                                 p.distribution_point,
-                            ));
+                            )));
                         }
                     }
                     if let Some(c) = point.complete {
@@ -373,11 +672,11 @@ fn groups_to_fetch(
                             for p in &own.uris {
                                 if !seen_points.contains(&p.distribution_point) {
                                     seen_points.push(p.distribution_point);
-                                    groups.push(uris_of(
+                                    groups.push(plain(uris_of(
                                         &own,
                                         PointerSource::CrlFreshestCrl,
                                         p.distribution_point,
-                                    ));
+                                    )));
                                 }
                             }
                         }
@@ -500,11 +799,10 @@ pub fn fetch_and_check<'a>(
     let fetched = fetch_revocation(
         client, cache, path, anchor, inputs, verifier, digests, options,
     );
-    let crl_inputs: Vec<CrlInput<'_>> = fetched
-        .crls
-        .iter()
-        .map(|c| CrlInput::by_ca(&c.der))
-        .collect();
+    // An indirect CRL whose issuer is not the certificate issuer goes in as a delegated CRL with the path of its
+    // issuer (RFC 5280 6.3.3 (f)); one whose issuer path was not found is withheld; any other is the CA's own.
+    let issuer_paths = fetched.issuer_path_refs();
+    let crl_inputs = fetched.crl_inputs(&issuer_paths);
     let records: Vec<OcspRecord<'_>> = fetched.ocsp.iter().map(OcspAnswer::record).collect();
     let checker = CrlChecker::new(path, *anchor, inputs, verifier, CrlSet::new(&crl_inputs))
         .with_ocsp(&records)

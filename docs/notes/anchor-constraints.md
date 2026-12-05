@@ -1,8 +1,9 @@
 # Constraints carried by an anchor certificate
 
 Read (2026-12-04, through `rfc_read`): RFC 5280 6.2 paragraphs 1 to 3; RFC 6818 4 (recorded earlier); RFC 5937 2, 3.1 to 3.5
-and 4 (lines 146-348). RFC 5937 is INFORMATIONAL, current, no errata. RFC 5914 (the `TrustAnchorInfo` format) is **not read**
-and not implemented: an anchor here is a name and a key, or a certificate.
+and 4 (lines 146-348). RFC 5937 is INFORMATIONAL, current, no errata. RFC 5914 (the `TrustAnchorInfo` format) was read 2026-12-05
+and is built: an anchor is a name and a key, a certificate, or a `TrustAnchorInfo`, whose `CertPathControls` are always
+enforced and replace the extensions they correspond to (`docs/notes/trust-anchor-info.md`).
 
 ## The choice
 
@@ -34,5 +35,5 @@ signature, validity and key usage are never examined.
 ## Not built
 
 RFC 5937 3.2 first bullet (a trust anchor must have a subject name) holds by construction. `TrustAnchorInfo`
-(`CertPathControls`, RFC 5914) is not read. Additional constraint types (CMS content constraints, authority clearance) are
+(`CertPathControls`, RFC 5914) is read since 2026-12-05 and is not part of the opt-in. Additional constraint types (CMS content constraints, authority clearance) are
 not processed.

@@ -203,6 +203,22 @@ fn name_reason(_: NameError) -> Reason {
     Reason::NameComparisonUnsupported
 }
 
+/// 6.1.1 (a): the path is not empty, not longer than the caller allows, and holds no certificate twice (6.1 paragraph 12).
+fn check_path(path: &[&[u8]], inputs: &Inputs<'_>) -> Result<(), Error> {
+    if path.is_empty() {
+        return Err(err(Step::Inputs, 0, Reason::EmptyPath));
+    }
+    if path.len() > inputs.max_path_len {
+        return Err(err(Step::Inputs, 0, Reason::PathTooLong));
+    }
+    for (i, c) in path.iter().enumerate() {
+        if path[..i].contains(c) {
+            return Err(err(Step::Inputs, i, Reason::DuplicateCertificate));
+        }
+    }
+    Ok(())
+}
+
 /// Validate `path` (ordered from the certificate issued by the anchor to the target) against `anchor` at
 /// `inputs.time`, following RFC 5280 6.1 in the order of its figure 2.
 ///
@@ -215,18 +231,8 @@ pub fn validate<'a>(
     verifier: &dyn SignatureVerifier,
     revocation: &dyn RevocationStatus,
 ) -> Result<Output<'a>, Error> {
+    check_path(path, inputs)?;
     let n = path.len();
-    if n == 0 {
-        return Err(err(Step::Inputs, 0, Reason::EmptyPath));
-    }
-    if n > inputs.max_path_len {
-        return Err(err(Step::Inputs, 0, Reason::PathTooLong));
-    }
-    for (i, c) in path.iter().enumerate() {
-        if path[..i].contains(c) {
-            return Err(err(Step::Inputs, i, Reason::DuplicateCertificate));
-        }
-    }
     // 6.1.2: every state variable, from the inputs and the anchor.
     let PathState {
         mut policy,

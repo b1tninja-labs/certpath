@@ -42,10 +42,11 @@ flipping its rows in the same change.
 | `policy` | the RFC 9618 valid_policy_graph and the policy steps | M7 |
 | `critical`, `result` | critical extensions, typed errors, outputs, the entry point | M8 |
 | `hostname` | RFC 9525 section 6 | M9 |
-| `profile` | opt-in strict profile: the `ub-*` upper bounds of the name attributes, AKI against the issuer SKI (`Inputs::strict_profile`; `names/transcode.rs` is the UCS-2, UCS-4 and Latin-1 Teletex transcoding of RFC 4518 2.1) | M11 |
+| `trust_anchor_info` | RFC 5914 `TrustAnchorInfo`, `TrustAnchorChoice` and `TrustAnchorList` read from DER, `CertPathControls` mapped into the initial inputs and always enforced (`TrustAnchorInfo::anchor`; `docs/notes/trust-anchor-info.md`) | M11 |
+| `profile` | opt-in strict profile (`Inputs::strict_profile`): the `ub-*` upper bounds of the name attributes, AKI against the issuer SKI, and x509kit's profile lint over every certificate of the path with its mapping of findings to refusals and warnings (`profile::disposition`, `Inputs::profile_waived`; `names/transcode.rs` is the UCS-2, UCS-4 and Latin-1 Teletex transcoding of RFC 4518 2.1) | M11 |
 | `conformance`, `robustness`, `build` | corpora, sweeps, bounds, dependency checks (tests only) | M10, M1 |
 
-The test files `roadmap_rows`, `nostd`, `docs_sync` and `compliance_sync` are live spine tests (`compliance_sync` checks `docs/compliance/*.tsv`, the conformance matrix, against the suite); `profile` holds the tests of the strict profile; `compliance` holds the tests the matrix added and the stubs of its open rows (`ROADMAP.md` M11); `smoke` is the scaffold's.
+The test files `roadmap_rows`, `nostd`, `docs_sync` and `compliance_sync` are live spine tests (`compliance_sync` checks `docs/compliance/*.tsv`, the conformance matrix, against the suite); `profile` holds the tests of the strict profile and `trust_anchor_info` those of the RFC 5914 formats; `compliance` holds the tests the matrix added and the stubs of its open rows (`ROADMAP.md` M11); `smoke` is the scaffold's.
 
 ## Notes
 
@@ -82,3 +83,7 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `compliance.md` | the 2026-12-05 conformance matrix: how it was read, what it measured and what it found |
 | `mutations-compliance.md` | the mutants run against the matrix tests and the sync checker, and what each did |
 | `mutations-legacy-strings.md` | the mutants run against the Teletex, BMP and Universal string names, the `ub-*` bounds and the key identifier checks |
+| `profile.md` | the strict profile: why it is off by default (RFC 5280 6.1 paragraph 3), the three layers, the mapping of the 51 findings of x509kit's lint to fatal and warning, the waivers, the real certificates that trip each finding |
+| `trust-anchor-info.md` | RFC 5914 read for `TrustAnchorInfo`, `TrustAnchorChoice` and `TrustAnchorList`: the syntax with its implicit tags, what is checked, how the controls map into the initial inputs, what is not built (CMS), the evidence |
+| `second-reader.md` | RFC 5280 6.1.1 to 6.1.5 read again against the code, one row per step with a finding and live tests; checked by `conformance::second_reader_review_of_section_6_1` |
+| `mutations-profile-ta.md` | the mutants run against the strict profile mapping, the trust anchor formats and the second reader checker, and what each did |

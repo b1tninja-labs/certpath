@@ -336,7 +336,7 @@ fn aki_ext(critical: bool) -> Vec<u8> {
 }
 
 impl Cert {
-    /// Clean: version 3, serial 1, UTCTime validity, Ed25519, a subject key identifier and an authority key identifier.
+    /// Clean: version 3, serial 1, `UTCTime` validity, `Ed25519`, a subject key identifier and an authority key identifier.
     fn clean() -> Self {
         Self {
             serial: vec![1],
@@ -573,16 +573,14 @@ fn provoked() -> Vec<(Finding, Disposition, Cert)> {
         clean().set(SKI_ARCS, Some(ski_ext(true))),
     );
     let permitted = tlv(0xa0, &seq(&[&tlv(0x82, b"example.test")]));
-    for critical in [false] {
-        add(
-            Finding::NameConstraintsNotCritical,
-            Fatal,
-            ca().set(
-                ID_NAME_CONSTRAINTS,
-                Some(ext(ID_NAME_CONSTRAINTS, critical, &seq(&[&permitted]))),
-            ),
-        );
-    }
+    add(
+        Finding::NameConstraintsNotCritical,
+        Fatal,
+        ca().set(
+            ID_NAME_CONSTRAINTS,
+            Some(ext(ID_NAME_CONSTRAINTS, false, &seq(&[&permitted]))),
+        ),
+    );
     add(
         Finding::PolicyConstraintsNotCritical,
         Fatal,
@@ -663,6 +661,48 @@ fn provoked() -> Vec<(Finding, Disposition, Cert)> {
             .set(NO_REV_AVAIL, Some(no_rev))
             .set(CRLDP, Some(distribution_points(CRLDP, false))),
     );
+    // RFC 5280 A.1: an empty TeletexString is the one value that the strict profile's own bound check (which counts
+    // a Teletex value only under `TeletexMapping::Latin1`) leaves to the lint.
+    let empty_teletex = |arcs: &[u64]| {
+        let mut c = clean();
+        c.subject = name(&[raw(arcs, TELETEX, b"")]);
+        c
+    };
+    for (finding, arcs) in [
+        (Finding::SizeName, SURNAME),
+        (Finding::SizeCommonName, CN_OID),
+        (Finding::SizeLocalityName, LOCALITY),
+        (Finding::SizeStateName, STATE),
+        (Finding::SizeOrganizationName, ORG_OID),
+        (Finding::SizeOrganizationalUnitName, OU_OID),
+        (Finding::SizeTitle, TITLE),
+        (Finding::SizeSerialNumber, SERIAL),
+        (Finding::SizePseudonym, PSEUDONYM),
+        (Finding::SizeEmailAddress, EMAIL),
+        (Finding::SizeCountryName, COUNTRY),
+    ] {
+        add(finding, Fatal, empty_teletex(arcs));
+    }
+    // A named bit list that keeps a trailing zero bit: keyCertSign (bit 5) with seven bits, and the reasons of a
+    // distribution point with keyCompromise (bit 1) and three bits.
+    add(
+        Finding::KeyUsageNotMinimal,
+        Fatal,
+        clean().set(
+            ID_KEY_USAGE,
+            Some(ext(ID_KEY_USAGE, true, &tlv(0x03, &[1, 0x04]))),
+        ),
+    );
+    let reasons = tlv(0x81, &[5, 0x40]);
+    let point = tlv(0xa0, &tlv(0xa0, &tlv(0x86, b"http://example.test/crl")));
+    add(
+        Finding::ReasonFlagsNotMinimal,
+        Fatal,
+        clean().set(
+            CRLDP,
+            Some(ext(CRLDP, false, &seq(&[&seq(&[&point, &reasons])]))),
+        ),
+    );
     v
 }
 
@@ -720,21 +760,17 @@ fn each_finding_is_provoked_and_mapped_by_the_strict_profile() {
         );
         let waived = all_but(finding);
         let result = strict_run(&der, &cert.issuer, &waived);
-        match expected {
-            Disposition::Fatal => {
-                let e = result.unwrap_err();
-                assert_eq!(
-                    (e.step, e.index, e.reason),
-                    (Step::Profile, 0, Reason::ProfileViolation(finding)),
-                    "{id}"
-                );
-                waived_everything(&der, &cert.issuer, id);
-            }
-            _ => {
-                assert_eq!(result, Ok(vec![Warning { index: 0, finding }]), "{id}");
-                waived_everything(&der, &cert.issuer, id);
-            }
+        if expected == Disposition::Fatal {
+            let e = result.unwrap_err();
+            assert_eq!(
+                (e.step, e.index, e.reason),
+                (Step::Profile, 0, Reason::ProfileViolation(finding)),
+                "{id}"
+            );
+        } else {
+            assert_eq!(result, Ok(vec![Warning { index: 0, finding }]), "{id}");
         }
+        waived_everything(&der, &cert.issuer, id);
     }
 }
 
@@ -759,12 +795,12 @@ fn the_profile_lint_is_off_by_default() {
 /// OpenSSL-built chains of `tests/data/chains` and the RFC 5280 appendix C pair. Everything not listed has no finding.
 /// What trips what, and what the strict profile does about it (the notes in `docs/notes/profile.md` say which root is which):
 ///
-/// - a MUST finding refuses the certificate under the strict profile (09: a 1997 VeriSign CA, 11 and 13: old Thawte and
-///   Certum roots without keyUsage or subject key identifier, 12: SECOM RootCA2 with serial `00`, 23: Certum Trusted Network
-///   CA 2 with a `GeneralizedTime` for 2046, `int-nobc` and `int-noca`: OpenSSL-built intermediates with keyCertSign and no
-///   cA);
-/// - a SHOULD finding is a warning (10: the 1996 VeriSign Class 3 root has no subject key identifier, 20 and 33: SecureTrust
-///   and Microsoft roots with a non-critical keyUsage, `pol-map-ca` and `pol-inhmap-ca2`: non-critical policyMappings, the
+/// - a MUST finding refuses the certificate under the strict profile (09: a 1997 `VeriSign` CA, 11 and 13: old Thawte and
+///   Certum roots without `keyUsage` or subject key identifier, 12: SECOM `RootCA2` with serial `00`, 23: Certum Trusted Network
+///   CA 2 with a `GeneralizedTime` for 2046, `int-nobc` and `int-noca`: OpenSSL-built intermediates with `keyCertSign` and no
+///   `cA`);
+/// - a SHOULD finding is a warning (10: the 1996 `VeriSign` Class 3 root has no subject key identifier, 20 and 33: `SecureTrust`
+///   and Microsoft roots with a non-critical `keyUsage`, `pol-map-ca` and `pol-inhmap-ca2`: non-critical `policyMappings`, the
 ///   three legacy-string roots that exist to test the string types).
 const MEASURED: &[(&str, &[Finding])] = &[
     (
@@ -990,4 +1026,82 @@ fn the_lint_runs_over_every_certificate_of_the_path() {
         format!("{e}"),
         "path validation failed at certificate 0 in step Profile: ProfileViolation(UniqueIdentifiersPresent)"
     );
+}
+
+/// Two implementations of the A.1 `ub-*` bounds, `certpath::profile::violations` (B7) and x509kit's `size-*` findings,
+/// agree on every attribute type, every string type they both count and the lengths 0, 1, the bound and one over: the
+/// second one is a read of the first. (An empty or Teletex value is where they differ, as `provoked` shows.)
+#[test]
+fn the_lint_and_the_own_bound_check_agree() {
+    let pairs: [(&[u64], Bound, Finding, u8); 11] = [
+        (SURNAME, Bound::Name, Finding::SizeName, UTF8),
+        (CN_OID, Bound::CommonName, Finding::SizeCommonName, UTF8),
+        (
+            LOCALITY,
+            Bound::LocalityName,
+            Finding::SizeLocalityName,
+            UTF8,
+        ),
+        (STATE, Bound::StateName, Finding::SizeStateName, UTF8),
+        (
+            ORG_OID,
+            Bound::OrganizationName,
+            Finding::SizeOrganizationName,
+            UTF8,
+        ),
+        (
+            OU_OID,
+            Bound::OrganizationalUnitName,
+            Finding::SizeOrganizationalUnitName,
+            UTF8,
+        ),
+        (TITLE, Bound::Title, Finding::SizeTitle, UTF8),
+        (
+            SERIAL,
+            Bound::SerialNumber,
+            Finding::SizeSerialNumber,
+            PRINTABLE,
+        ),
+        (PSEUDONYM, Bound::Pseudonym, Finding::SizePseudonym, UTF8),
+        (EMAIL, Bound::EmailAddress, Finding::SizeEmailAddress, IA5),
+        (
+            COUNTRY,
+            Bound::CountryName,
+            Finding::SizeCountryName,
+            PRINTABLE,
+        ),
+    ];
+    for (arcs, bound, finding, tag) in pairs {
+        let mut lengths = vec![
+            bound.min().saturating_sub(1),
+            bound.min(),
+            bound.max(),
+            bound.max() + 1,
+        ];
+        lengths.dedup();
+        for n in lengths {
+            // The same text as UTF8String, as its own alphabet, and as BMPString and UniversalString when short.
+            let mut values: Vec<(u8, Vec<u8>)> = vec![(tag, vec![b'a'; n])];
+            if n <= 255 {
+                values.push((BMP, [0, b'a'].repeat(n)));
+                values.push((UNIVERSAL, [0, 0, 0, b'a'].repeat(n)));
+            }
+            for (t, octets) in values {
+                let mut c = Cert::clean();
+                c.subject = name(&[raw(arcs, t, &octets)]);
+                let der = c.der();
+                let view = certpath::CertView::read(&der, &Policy::STRICT).unwrap();
+                let own =
+                    profile::first_violation(view.subject(), TeletexMapping::Refuse).is_some();
+                let lint = view.profile_findings().contains(finding);
+                assert_eq!(
+                    own,
+                    lint,
+                    "{} with {n} characters as string type {t:#x}",
+                    bound.id()
+                );
+                assert_eq!(own, n < bound.min() || n > bound.max());
+            }
+        }
+    }
 }

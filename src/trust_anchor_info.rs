@@ -697,7 +697,7 @@ fn certificate_agrees(
 fn policy_set(der: &[u8], policy: &Policy) -> Result<Vec<Vec<u64>>, Error> {
     let policies = CertificatePolicies::decode(der, policy).map_err(|_| Error::BadPolicySet)?;
     let mut out: Vec<Vec<u64>> = Vec::new();
-    for information in policies.iter() {
+    for information in &policies {
         if out.len() == MAX_POLICIES || information.qualifiers().next().is_some() {
             return Err(Error::BadPolicySet);
         }

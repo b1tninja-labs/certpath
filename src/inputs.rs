@@ -10,9 +10,10 @@ use crate::critical::{self, Position};
 use crate::name_constraints::{DEFAULT_WORK_LIMIT, NameConstraintState, NameKind};
 use crate::names::{NameOptions, TeletexMapping};
 use crate::policy::{PolicyInputs, PolicyOid, PolicyState, UserPolicySet};
+use crate::reader::CertView;
 use crate::result::{Error, Reason, Step};
 use crate::sig::WorkingKey;
-use crate::trust_anchor_info::CertPathControls;
+use crate::trust_anchor_info::{CertPathControls, TrustAnchorInfo};
 use x509kit::profile::Finding;
 use x509kit::{Decoded, GeneralName, Name, Policy, oids};
 
@@ -173,6 +174,95 @@ pub struct PathState<'a> {
     pub max_path_length: usize,
 }
 
+/// What the anchor's constraints add to the inputs while [`PathState::initialise`] builds the state: the policy inputs
+/// (the three booleans), `max_path_length`, and the policies of the anchor to intersect with the user's set.
+struct Mapped<'a> {
+    policy_inputs: PolicyInputs<'a>,
+    max_path_length: usize,
+    anchor_policies: Option<Vec<Vec<u64>>>,
+}
+
+impl<'a> Mapped<'a> {
+    /// The `CertPathControls` of a `TrustAnchorInfo` (RFC 5914 2.5).
+    fn controls(
+        &mut self,
+        names: &mut NameConstraintState<'a>,
+        c: &'a CertPathControls<'a>,
+    ) -> Result<(), Reason> {
+        if let Some(nc) = c.name_constraints() {
+            names.apply_extension(&nc)?;
+        }
+        if let Some(flags) = c.policy_flags() {
+            self.policy_inputs.initial_policy_mapping_inhibit |= flags.inhibit_policy_mapping;
+            self.policy_inputs.initial_explicit_policy |= flags.require_explicit_policy;
+            self.policy_inputs.initial_any_policy_inhibit |= flags.inhibit_any_policy;
+        }
+        if let Some(len) = c.path_len_constraint() {
+            self.max_path_length = usize::try_from(len).unwrap_or(usize::MAX);
+        }
+        if let Some(set) = c.policy_set() {
+            let any = set
+                .iter()
+                .any(|arcs| PolicyOid::from_arcs(arcs).is_some_and(|o| o.is_any_policy()));
+            if !any {
+                self.anchor_policies = Some(set.to_vec());
+            }
+        }
+        Ok(())
+    }
+
+    /// The extensions of an anchor certificate (RFC 5937 3.2), except those a control replaces.
+    fn certificate(
+        &mut self,
+        names: &mut NameConstraintState<'a>,
+        cert: &CertView<'a>,
+        controls: Option<&CertPathControls<'a>>,
+    ) -> Result<(), Reason> {
+        let has = |f: fn(&CertPathControls<'_>) -> bool| controls.is_some_and(f);
+        critical::check(cert, Position::Intermediate)?;
+        if !has(|c| c.name_constraints().is_some()) {
+            names.apply(cert)?;
+        }
+        let found = |arcs: &[u64]| cert.decoded(arcs).map_err(basic::extension);
+        // The policy flags correspond to both policyConstraints and inhibitAnyPolicy.
+        if !has(|c| c.policy_flags().is_some()) {
+            if found(oids::INHIBIT_ANY_POLICY)?.is_some() {
+                self.policy_inputs.initial_any_policy_inhibit = true;
+            }
+            if let Some((_, Decoded::PolicyConstraints(pc))) = found(oids::POLICY_CONSTRAINTS)? {
+                self.policy_inputs.initial_explicit_policy |= pc.require_explicit_policy.is_some();
+                self.policy_inputs.initial_policy_mapping_inhibit |=
+                    pc.inhibit_policy_mapping.is_some();
+            }
+        }
+        if !has(|c| c.path_len_constraint().is_some()) {
+            if let Some((_, Decoded::BasicConstraints(bc))) = found(oids::BASIC_CONSTRAINTS)? {
+                if let Some(len) = bc.path_len_constraint {
+                    self.max_path_length = usize::try_from(len).unwrap_or(usize::MAX);
+                }
+            }
+        }
+        if !has(|c| c.policy_set().is_some()) {
+            if let Some((_, Decoded::CertificatePolicies(cp))) = found(oids::CERTIFICATE_POLICIES)?
+            {
+                let mut list: Vec<Vec<u64>> = Vec::new();
+                let mut any = false;
+                for info in &cp {
+                    let arcs: Option<Vec<u64>> =
+                        info.policy_identifier.arcs().map(|a| a.to_u64()).collect();
+                    let arcs = arcs.ok_or(Reason::InvalidPolicyInput)?;
+                    any |= PolicyOid::from_arcs(&arcs).is_some_and(|o| o.is_any_policy());
+                    list.push(arcs);
+                }
+                if !any {
+                    self.anchor_policies = Some(list);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<'a> PathState<'a> {
     /// RFC 5280 6.1.2 for a path of `n` certificates under `inputs` from `anchor`. The step is the only place the
     /// inputs become state; with [`AnchorConstraints::Enforce`] the anchor certificate's constraints are folded into
@@ -204,94 +294,38 @@ impl<'a> PathState<'a> {
         }
         name_constraints.set_work_limit(inputs.name_work_limit);
         name_constraints.set_name_options(inputs.name_options());
-        let mut policy_inputs = inputs.policy;
-        let mut max_path_length = n;
-        let mut anchor_policies: Option<Vec<Vec<u64>>> = None;
+        let mut mapped = Mapped {
+            policy_inputs: inputs.policy,
+            max_path_length: n,
+            anchor_policies: None,
+        };
         // RFC 5914 and RFC 5937 2 paragraph 2: the CertPathControls of a TrustAnchorInfo are processed in all cases, whatever
         // `anchor_constraints` says, and an unrecognised critical extension of the information refuses the path.
         let info = anchor.info;
-        let controls = info.and_then(|i| i.controls());
-        if info.is_some_and(|i| i.has_unrecognised_critical_extension()) {
+        let controls = info.and_then(TrustAnchorInfo::controls);
+        if info.is_some_and(TrustAnchorInfo::has_unrecognised_critical_extension) {
             return Err(at_inputs(Reason::UnrecognisedCriticalExtension));
         }
         if let Some(c) = controls {
-            if let Some(nc) = c.name_constraints() {
-                name_constraints.apply_extension(&nc).map_err(at_inputs)?;
-            }
-            if let Some(flags) = c.policy_flags() {
-                policy_inputs.initial_policy_mapping_inhibit |= flags.inhibit_policy_mapping;
-                policy_inputs.initial_explicit_policy |= flags.require_explicit_policy;
-                policy_inputs.initial_any_policy_inhibit |= flags.inhibit_any_policy;
-            }
-            if let Some(len) = c.path_len_constraint() {
-                max_path_length = usize::try_from(len).unwrap_or(usize::MAX);
-            }
-            if let Some(set) = c.policy_set() {
-                let any = set
-                    .iter()
-                    .any(|arcs| PolicyOid::from_arcs(arcs).is_some_and(|o| o.is_any_policy()));
-                if !any {
-                    anchor_policies = Some(set.to_vec());
-                }
-            }
+            mapped
+                .controls(&mut name_constraints, c)
+                .map_err(at_inputs)?;
         }
         // RFC 5937 3.2, only when the caller opted in and the anchor came from a certificate. A control replaces the
         // extension it corresponds to (RFC 5914 2.5 paragraph 4: a certificate's extension is enforced "only if there is
         // no corresponding value" in the TrustAnchorInfo).
         if inputs.anchor_constraints == AnchorConstraints::Enforce {
             if let Some(cert) = &anchor.certificate {
-                let has = |f: fn(&CertPathControls<'_>) -> bool| controls.is_some_and(f);
-                critical::check(cert, Position::Intermediate).map_err(at_inputs)?;
-                if !has(|c| c.name_constraints().is_some()) {
-                    name_constraints.apply(cert).map_err(at_inputs)?;
-                }
-                let found = |arcs: &[u64]| {
-                    cert.decoded(arcs)
-                        .map_err(|e| at_inputs(basic::extension(e)))
-                };
-                // The policy flags correspond to both policyConstraints and inhibitAnyPolicy.
-                if !has(|c| c.policy_flags().is_some()) {
-                    if found(oids::INHIBIT_ANY_POLICY)?.is_some() {
-                        policy_inputs.initial_any_policy_inhibit = true;
-                    }
-                    if let Some((_, Decoded::PolicyConstraints(pc))) =
-                        found(oids::POLICY_CONSTRAINTS)?
-                    {
-                        policy_inputs.initial_explicit_policy |=
-                            pc.require_explicit_policy.is_some();
-                        policy_inputs.initial_policy_mapping_inhibit |=
-                            pc.inhibit_policy_mapping.is_some();
-                    }
-                }
-                if !has(|c| c.path_len_constraint().is_some()) {
-                    if let Some((_, Decoded::BasicConstraints(bc))) =
-                        found(oids::BASIC_CONSTRAINTS)?
-                    {
-                        if let Some(len) = bc.path_len_constraint {
-                            max_path_length = usize::try_from(len).unwrap_or(usize::MAX);
-                        }
-                    }
-                }
-                if !has(|c| c.policy_set().is_some()) {
-                    if let Some((_, Decoded::CertificatePolicies(cp))) =
-                        found(oids::CERTIFICATE_POLICIES)?
-                    {
-                        let mut list: Vec<Vec<u64>> = Vec::new();
-                        let mut any = false;
-                        for info in &cp {
-                            let arcs: Option<Vec<u64>> =
-                                info.policy_identifier.arcs().map(|a| a.to_u64()).collect();
-                            let arcs = arcs.ok_or_else(|| at_inputs(Reason::InvalidPolicyInput))?;
-                            any |= PolicyOid::from_arcs(&arcs).is_some_and(|o| o.is_any_policy());
-                            list.push(arcs);
-                        }
-                        if !any {
-                            anchor_policies = Some(list);
-                        }
-                    }
-                }
+                mapped
+                    .certificate(&mut name_constraints, cert, controls)
+                    .map_err(at_inputs)?;
             }
         }
+        let Mapped {
+            mut policy_inputs,
+            max_path_length,
+            anchor_policies,
+        } = mapped;
         // The intersection with the user-initial-policy-set, in storage that outlives `PolicyState::new` (which
         // copies what it keeps).
         let kept: Option<Vec<Vec<u64>>> =

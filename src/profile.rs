@@ -15,6 +15,11 @@
 //! - **Key identifiers** (RFC 5280 4.2.1.2 paragraph 2 and 4.2.1.1): a CA certificate's subject key identifier is
 //!   what the certificates it issues carry as their authority key identifier. RFC 5280 says applications need not
 //!   check the match; [`key_identifier_mismatch`] is the check, applied only under the strict profile.
+//! - **The profile lint** (RFC 5280 4 and the RFC 9608 rules): x509kit's `profile::lint_with`, run over every certificate of the
+//!   path. [`disposition`] says which of its findings are fatal (a MUST of a conforming CA, `Reason::ProfileViolation`) and which are
+//!   warnings (a SHOULD, [`Warning`] in `Output::warnings`); `Inputs::profile_waived` names findings the caller accepts.
+//!   RFC 5280 6.1 paragraph 3 recommends against profile checks in the algorithm, so all of this is off by default
+//!   (`docs/notes/profile.md`).
 
 use crate::names::TeletexMapping;
 use crate::reader::CertView;
@@ -226,6 +231,11 @@ pub enum Disposition {
 
 /// The disposition of `finding` under the strict profile.
 ///
+/// The eleven `Size*` findings are the `ub-*` upper bounds of RFC 5280 A.1, the rule that [`violations`] measures and
+/// `Inputs::strict_profile` refuses first as `Reason::UpperBoundExceeded`; the lint's version is the same rule without the
+/// Latin-1 reading of `TeletexString`, so through `validate` it is reached only for a value that the own measurement
+/// does not count (an empty `TeletexString` under [`TeletexMapping::Refuse`]).
+///
 /// Every finding that x509kit's lint has today is listed, so that a change of its [`Requirement`](x509kit::profile::Requirement)
 /// is a change here that a test has to see: `Must` findings are fatal, `Should` findings are warnings. The two
 /// findings of RFC 9608 3 that are fatal anyway (`NoRevAvailInCa`, `NoRevAvailWithRevocationInfo`) are listed
@@ -263,7 +273,20 @@ pub fn disposition(finding: Finding) -> Disposition {
         | Finding::FreshestCrlCritical
         | Finding::NoRevAvailCritical
         | Finding::NoRevAvailInCa
-        | Finding::NoRevAvailWithRevocationInfo => Disposition::Fatal,
+        | Finding::NoRevAvailWithRevocationInfo
+        | Finding::SizeName
+        | Finding::SizeCommonName
+        | Finding::SizeLocalityName
+        | Finding::SizeStateName
+        | Finding::SizeOrganizationName
+        | Finding::SizeOrganizationalUnitName
+        | Finding::SizeTitle
+        | Finding::SizeSerialNumber
+        | Finding::SizePseudonym
+        | Finding::SizeEmailAddress
+        | Finding::SizeCountryName
+        | Finding::KeyUsageNotMinimal
+        | Finding::ReasonFlagsNotMinimal => Disposition::Fatal,
         Finding::LegacyStringInSubject
         | Finding::LegacyStringInIssuer
         | Finding::AltNameCriticalWithSubject
@@ -274,7 +297,7 @@ pub fn disposition(finding: Finding) -> Disposition {
         | Finding::AnyExtendedKeyUsageCritical => Disposition::Warning,
         other => match other.requirement() {
             x509kit::profile::Requirement::Must => Disposition::Fatal,
-            _ => Disposition::Warning,
+            x509kit::profile::Requirement::Should => Disposition::Warning,
         },
     }
 }

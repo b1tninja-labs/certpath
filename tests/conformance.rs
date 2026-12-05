@@ -369,9 +369,176 @@ fn limbo_hostname_cases_in_scope() {
     assert!(named > 600 && refused_by_name > 100);
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+const SECOND_READER: &str = include_str!("../docs/notes/second-reader.md");
+
+/// The lettered steps of RFC 5280 6.1.1 to 6.1.5 (as `rfc_read` of 2026-12-05 gives them), each of which the second
+/// reader's table must hold a row for.
+fn section_6_1_steps() -> Vec<String> {
+    let letters = |from: char, to: char| (from..=to).map(String::from).collect::<Vec<_>>();
+    let mut steps = Vec::new();
+    for (section, last) in [
+        ("6.1.1", 'i'),
+        ("6.1.2", 'k'),
+        ("6.1.4", 'o'),
+        ("6.1.5", 'g'),
+    ] {
+        steps.extend(
+            letters('a', last)
+                .into_iter()
+                .map(|l| format!("{section}({l})")),
+        );
+    }
+    // 6.1.3: (a) has four parts.
+    steps.extend((1..=4).map(|n| format!("6.1.3(a)({n})")));
+    steps.extend(letters('b', 'f').into_iter().map(|l| format!("6.1.3({l})")));
+    steps
+}
+
+/// What the tests directory says about `module::name`: `Some(ignored)` when a `#[test] fn name` exists there.
+fn test_state(test: &str) -> Option<bool> {
+    let (module, name) = test.split_once("::")?;
+    let path = format!("{}/tests/{module}.rs", env!("CARGO_MANIFEST_DIR"));
+    let source = std::fs::read_to_string(path).ok()?;
+    let mut attrs: Vec<&str> = Vec::new();
+    for line in source.lines() {
+        let t = line.trim();
+        if t.starts_with("#[") {
+            attrs.push(t);
+        } else if let Some(rest) = t.strip_prefix("fn ") {
+            if rest.split('(').next() == Some(name) && attrs.contains(&"#[test]") {
+                return Some(attrs.iter().any(|a| a.starts_with("#[ignore")));
+            }
+            attrs.clear();
+        } else if !t.starts_with("//") {
+            attrs.clear();
+        }
+    }
+    None
+}
+
+/// The problems of a second reader table: a step of section 6.1 without a row, a row for a step that is not one, a
+/// row without one of the finding words, a `where`, or a test, a test that does not exist or is ignored.
+fn second_reader_problems(
+    text: &str,
+    steps: &[String],
+    state: &dyn Fn(&str) -> Option<bool>,
+) -> Vec<String> {
+    const WORDS: [&str; 4] = ["agrees", "stricter", "choice", "reported as"];
+    let mut problems = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for line in text.lines().filter(|l| l.starts_with("| `6.1.")) {
+        let cells: Vec<&str> = line
+            .trim()
+            .trim_matches('|')
+            .split(" | ")
+            .map(str::trim)
+            .collect();
+        if cells.len() != 5 {
+            problems.push(format!("{line}: {} cells, not 5", cells.len()));
+            continue;
+        }
+        let step = cells[0].trim_matches('`').to_owned();
+        if !steps.contains(&step) {
+            problems.push(format!("{step}: not a step of 6.1.1 to 6.1.5"));
+        }
+        if seen.contains(&step) {
+            problems.push(format!("{step}: twice"));
+        }
+        if !WORDS.iter().any(|w| cells[3].starts_with(w)) {
+            problems.push(format!("{step}: the finding starts with none of {WORDS:?}"));
+        }
+        if cells[1].is_empty() || cells[2].trim_matches('`').is_empty() {
+            problems.push(format!("{step}: no text or no place"));
+        }
+        let tests: Vec<&str> = cells[4]
+            .split(';')
+            .map(|t| t.trim().trim_matches('`'))
+            .collect();
+        if tests.iter().all(|t| t.is_empty()) {
+            problems.push(format!("{step}: no test"));
+        }
+        for t in tests.iter().filter(|t| !t.is_empty()) {
+            match state(t) {
+                Some(false) => {}
+                Some(true) => problems.push(format!("{step}: {t} is ignored")),
+                None => problems.push(format!("{step}: {t} does not exist")),
+            }
+        }
+        seen.push(step);
+    }
+    for step in steps {
+        if !seen.contains(step) {
+            problems.push(format!("{step}: no row"));
+        }
+    }
+    problems
+}
+
+/// Second reader (`docs/notes/second-reader.md`): section 6.1 was read again, step by step, against the code, and every step
+/// has a row with a finding and a live test. The checker is shown to see each kind of problem on crafted tables.
 #[test]
-#[ignore = "not implemented: second reader review of section 6 1"]
 fn second_reader_review_of_section_6_1() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let steps = section_6_1_steps();
+    assert_eq!(steps.len(), 51, "the lettered steps of 6.1.1 to 6.1.5");
+    let real = second_reader_problems(SECOND_READER, &steps, &test_state);
+    assert_eq!(real, Vec::<String>::new());
+    // The checker is not vacuous.
+    let row = |step: &str, finding: &str, test: &str| {
+        format!(
+            "| `{step}` | text | `where` | {finding} | `{test}` |
+"
+        )
+    };
+    let known = |t: &str| (t == "inputs::time_is_an_input_and_no_clock_is_read").then_some(false);
+    let one = [String::from("6.1.1(b)")];
+    let ok = row(
+        "6.1.1(b)",
+        "agrees",
+        "inputs::time_is_an_input_and_no_clock_is_read",
+    );
+    assert_eq!(
+        second_reader_problems(&ok, &one, &known),
+        Vec::<String>::new()
+    );
+    for (what, text, expected) in [
+        ("no row", String::new(), "no row"),
+        (
+            "not a step",
+            row(
+                "6.1.9(z)",
+                "agrees",
+                "inputs::time_is_an_input_and_no_clock_is_read",
+            ),
+            "not a step",
+        ),
+        (
+            "no finding word",
+            row(
+                "6.1.1(b)",
+                "fine",
+                "inputs::time_is_an_input_and_no_clock_is_read",
+            ),
+            "finding starts",
+        ),
+        (
+            "no such test",
+            row("6.1.1(b)", "agrees", "inputs::no_such_test"),
+            "does not exist",
+        ),
+        ("no test", row("6.1.1(b)", "agrees", ""), "no test"),
+        ("twice", format!("{ok}{ok}"), "twice"),
+    ] {
+        let found = second_reader_problems(&text, &one, &known);
+        assert!(
+            found.iter().any(|p| p.contains(expected)),
+            "{what}: {found:?}"
+        );
+    }
+    // A test that is an ignored stub does not count.
+    let ignored = |_: &str| Some(true);
+    assert!(
+        second_reader_problems(&ok, &one, &ignored)
+            .iter()
+            .any(|p| p.contains("is ignored"))
+    );
 }

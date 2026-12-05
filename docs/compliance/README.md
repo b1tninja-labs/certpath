@@ -6,7 +6,7 @@ excluded, only prioritised. The three tables here say, statement by statement, w
 
 | File | Rows | ok | partial | open | na | deviation |
 |---|---|---|---|---|---|---|
-| rfc5280.tsv | 335 | 167 | 15 | 0 | 153 | 0 |
+| rfc5280.tsv | 342 | 203 | 16 | 0 | 123 | 0 |
 | rfc9525.tsv | 34 | 18 | 0 | 0 | 16 | 0 |
 | rfc6960.tsv | 35 | 23 | 2 | 0 | 10 | 0 |
 
@@ -16,7 +16,7 @@ excluded, only prioritised. The three tables here say, statement by statement, w
   SHALL, SHOULD, SHOULD NOT or RECOMMENDED (the list that `rfc_read` view `normative` gives for each document), plus the
   algorithm steps of section 6.1 and 6.3.3, which carry no keyword but are what "functionally equivalent" (6 paragraph 2) is
   measured against (level `STEP`), plus the rows of the documents that amend or accompany it that certpath claims:
-  RFC 6818, RFC 9549, RFC 9598, RFC 9608, RFC 9618, RFC 9925, RFC 10007 and RFC 5937. RFC 8398 and RFC 8399 are obsolete
+  RFC 6818, RFC 9549, RFC 9598, RFC 9608, RFC 9618, RFC 9925, RFC 10007, RFC 5937 and RFC 5914 (the trust anchor format, 2026-12-05). RFC 8398 and RFC 8399 are obsolete
   (RFC 9598 and RFC 9549 replace them) and have no rows.
 - `rfc9525.tsv`: RFC 9525 section 2 to section 7, the service identity statements. The ones addressed to protocol
   specification authors and service providers are `na`.
@@ -41,7 +41,9 @@ Statuses:
 - `partial`: some of the statement is built and tested; the note says what is not.
 - `open`: not built. The test is an `#[ignore]` stub that is also the first test of an open row of `ROADMAP.md` M11.
 - `na`: the statement does not bind a validator, or needs I/O the core does not have; the note says which. A `certificate
-  issuer` row that x509kit's lint covers names its finding (`x509kit::profile::Finding::...`).
+  issuer` row that x509kit's lint covers names its finding (`x509kit::profile::Finding::...`) and, since 2026-12-05, is `ok`:
+  the validator checks it under `Inputs::strict_profile` (off by default, because RFC 5280 6.1 paragraph 3 recommends against
+  profile checks in the algorithm), as a refusal for a MUST and a warning for a SHOULD (`docs/notes/profile.md`).
 - `deviation`: certpath does otherwise, by an owner decision named in the note. None now: the one that was (RFC 9525 section 6.3 paragraph 3, D9) became `ok` when IDNA2008 was built (2026-12-05, `docs/notes/idna.md`).
 
 ## Findings of the matrix
@@ -77,9 +79,9 @@ Effort guesses: S under a day, M a few days, L a week or more. The open rows are
 |---|---|---|---|
 | B8 | Recognise the key identifier extensions (and treat a critical cRLDistributionPoints by its decoding): 4.2 paragraph 5. **Built 2026-12-05**, with the opt-in AKI against issuer SKI check | RFC5280§4.2¶5 | S |
 | B7 | Measure and enforce the ASN.1 `ub-*` bounds of appendix A. **Built 2026-12-05** as an opt-in strict profile (`Inputs::strict_profile`, off by default); the row is `partial` | RFC5280§A.1¶162 | S |
-| B5 | Opt-in strict profile mode over x509kit's lint (every MUST of the `certificate issuer` rows that the lint covers: serial, unique ids, key usage, key identifiers, criticality of name constraints, policy constraints, inhibitAnyPolicy, subjectAltName shape) | about 30 `na` issuer rows become checkable | M |
+| B5 | **Built 2026-12-05.** Opt-in strict profile mode over x509kit's lint (`Inputs::strict_profile`, `profile::disposition`, `Inputs::profile_waived`, `Output::warnings`): 28 `certificate issuer` rows that were `na` are `ok`, two are `partial` | 30 issuer rows | M |
 | B3 | **Done 2026-12-05.** IRI to URI mapping and URI normalisation (7.4), IDN hosts in URI names | RFC5280§7.4 (6 rows) | M |
-| B6 | RFC 5914 TrustAnchorInfo and CertPathControls | RFC5937§2¶2 | M |
+| B6 | **Built 2026-12-05.** RFC 5914 `TrustAnchorInfo`, `TrustAnchorChoice`, `TrustAnchorList` and `CertPathControls` (`src/trust_anchor_info.rs`); seven RFC 5914 rows are tabulated and `ok`, and RFC5937§2¶2 is `ok` | RFC5937§2¶2, RFC 5914 (7 rows) | M |
 | B2 | **Done 2026-12-05.** IDNA2008: U-label to A-label conversion and A-label validity for references and domainComponent values (RFC 9549 2.3, 2.4; RFC 9525 6.3 paragraph 3, was D9); the D9 deviation row is `ok` | RFC9525§6.3¶3, RFC5280§7.1¶7, 7.2¶13 | L |
 | B1 | RFC 4518 preparation of TeletexString, BMPString and UniversalString (T.61 and UCS transcodings). **Built 2026-12-05** for BMPString and UniversalString and for TeletexString as the opt-in Latin-1 reading (`TeletexMapping::Latin1`); the T.61 repertoire is not built (not in the corpus) | RFC5280§4.1.2.6¶7 done, §7.1¶1b `partial` | L |
 | B4 | CRL fetching, cache update and freshestCRL-driven delta selection (6.3.3 (a)) in a member crate with I/O | RFC5280§6.3.3¶3, ¶5 | L |

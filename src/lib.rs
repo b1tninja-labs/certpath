@@ -8,7 +8,8 @@
 //! extensions. Name constraints (RFC 5280 4.2.1.10, 6.1.3 (b), (c), 6.1.4 (g)) are processed by
 //! [`name_constraints`]. Policy processing (6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j), 6.1.5 (a), (b), (g)) is
 //! built as RFC 9618 amends it, see [`policy`]: the result carries the authority-constrained and user-constrained
-//! policy sets. `ROADMAP.md` is the authority on what is built.
+//! policy sets. Hostname verification (RFC 9525 section 6 against a leaf's `subjectAltName`) is [`hostname`], independent
+//! of path validation. `ROADMAP.md` is the authority on what is built.
 //!
 
 #![no_std]
@@ -20,6 +21,7 @@ pub mod basic;
 pub mod chain;
 pub mod critical;
 pub mod crl;
+pub mod hostname;
 pub mod inputs;
 pub mod name_constraints;
 pub mod names;

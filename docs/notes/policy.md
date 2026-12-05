@@ -91,6 +91,26 @@ PKITS policy sections and the OpenSSL chains (below) are the evidence on the beh
 - OpenSSL 3.5.6 as an oracle, once: see `docs/notes/oracles.md`. One systematic difference is recorded there: with an
   explicit policy required and no `-policy` given, `openssl verify` rejects paths whose authority set is not empty.
 
+## Things to watch
+
+- RFC 9618 5.3 (d)(2) expands anyPolicy for every OID in an expected set of depth i-1 without a depth-i node, "as if" step
+  (1) ran with that OID; its figure 6 shows two parents merged (reproduced in `any_policy_expands_when_not_inhibited`).
+- 6.1.4 (b)(3) deletes only "the node, if any" at depth i (the tree text deleted "each node").
+- Qualifiers are only needed when returned (RFC 9618 5.2 paragraph (2) and 5.5 (g)(4)(ii)). Policy qualifier
+  encoding (RFC 6818 section 3 changed explicitText) is irrelevant while qualifiers are raw octets.
+- RFC 5280 4.2.1.5: policies must not be mapped to or from anyPolicy (6.1.4 (a) fails the path).
+- Counters never increase; decrements apply only for non-self-issued certificates (6.1.4 (h)).
+- The explicit_policy semantic at the wrap-up differs from per-certificate checks: 6.1.3 (f) is per certificate; 6.1.5
+  (a) and (b) adjust at the target.
+- RFC 9618's one erratum on file (9260, held, technical) was read: it only adds 6.1.4 (a) and (b) to the list of steps in
+  3.1. PKITS expectations are RFC 3280-era (pkix derived them under the default settings).
+
+## Verification plan
+
+Each step row has its own small constructed graph (done: `tests/policy.rs`). PKITS sections 4.8 to 4.12 give the end-to-end
+expectations (done, second-hand case table). A differential check against an exponential tree implementation, written in
+the test only, would bound the equivalence claim on small inputs (not written: see Open).
+
 ## Dependency note
 
 The decoders for policyMappings, policyConstraints and inhibitAnyPolicy and the typed qualifiers are x509kit's (branch `ext`,

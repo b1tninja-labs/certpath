@@ -3,7 +3,7 @@
 //!
 //! Status: milestones M1 to M5 in part. [`validate`] runs the basic path checks of RFC 5280 6.1.3 (a) and 6.1.4
 //! (k), (l), (m), (n), (o), 6.1.5 (f) over a path the caller supplies: signature (through the caller's
-//! [`SignatureVerifier`]), validity at the caller's time, revocation status (the caller's [`RevocationStatus`]),
+//! [`SignatureVerifier`]), validity at the caller's time, revocation status (the caller's [`RevocationStatus`], or [`CrlChecker`], which applies RFC 5280 6.3 to CRLs the caller supplies),
 //! issuer chaining by the RFC 5280 7.1 name match, basic constraints, path length, key usage and critical
 //! extensions. Policy processing (6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j)) and name constraints are **not
 //! built**: a path that carries a policy or name constraint extension in an intermediate is refused, never
@@ -18,6 +18,7 @@ pub mod anchor;
 pub mod basic;
 pub mod chain;
 pub mod critical;
+pub mod crl;
 pub mod inputs;
 pub mod names;
 pub mod reader;
@@ -28,10 +29,13 @@ pub mod usage;
 pub mod validity;
 
 pub use anchor::TrustAnchor;
+pub use crl::{Assessment, Cause, CrlChecker, CrlInput, CrlSet};
 pub use inputs::{Inputs, Purpose};
 pub use reader::{CertView, LookupError};
 pub use result::{Error, Output, Reason, Step, validate};
-pub use revocation::{AssumeNotRevoked, RevocationStatus, Status};
+pub use revocation::{
+    AssumeNotRevoked, MissingInfo, OcspRecord, OcspStatus, RevocationStatus, Status,
+};
 pub use sig::{SignatureRequest, SignatureVerifier, Verdict, WorkingKey};
 
 /// The name of this crate, as Cargo knows it.

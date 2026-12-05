@@ -65,3 +65,31 @@ Nothing here quotes a specification. Status was confirmed with `rfc_info` before
 - `rfc_cite` with style `short` returns the label only.
 - `rfc_info` and `rfc_errata` disagree on the count of verified errata for RFC 5280 (6 against 7); the per-erratum text
   comes from `rfc_errata`.
+
+## Revocation: CRL checking, delta CRLs, OCSP input (M4 rows, `src/crl.rs`, `src/revocation.rs`)
+
+Read through `rfc_read` on 2026-12-04 (line numbers are the tool's, for the RFC text file it serves). This section
+supersedes the "outline only" and "not read" marks on §6.3, §5, RFC 10007, RFC 9608 and RFC 6960 in the rows above for
+the parts listed. Status checked with `rfc_info`: RFC 5280 current, updated by RFC 10007, 6818, 8398, 8399, 9549, 9598,
+9608, 9618, 9925; RFC 10007 (2026-06) current, updates RFC 5280, no errata; `rfc_errata` lists none on §6.3.
+
+| Reference | Lines read | Used for |
+|---|---|---|
+| RFC 5280 §6.3 in full (6.3.1 to 6.3.3) | 5110-5398 | the algorithm of `src/crl.rs`: (a) currency, (b) issuer and scope, (c) delta scope, (d) and (e) reasons masks, (f) to (h) issuer path, key usage and signatures, (i) to (l) entries, ¶34, ¶35 (assumed distribution point, UNDETERMINED) |
+| RFC 5280 §6.1.3 ¶5 | 4519-4774 | (a)(3) wording: "not revoked ... by CRL (Section 6.3), by status information, or by out-of-band mechanisms" |
+| RFC 5280 §5.1.1, §5.1.2 | 3172-3375 | CRL fields; nextUpdate "behavior ... not specified" when absent (¶2 of 5.1.2.5) |
+| RFC 5280 §5.2 introduction, §5.2.1, §5.2.3 | 3376-3483 | critical CRL extension not processed: do not use the CRL; AKI; CRL number up to 20 octets, shared numbering for complete and delta CRLs |
+| RFC 5280 §5.2.4 | 3484-3658 | delta CRL indicator; the four combination conditions ¶7 to ¶13; removeFromCRL ¶16, ¶20; current delta and latest thisUpdate ¶23 |
+| RFC 5280 §5.2.5 | 3659-3768 | IDP semantics: distribution point name, only-user, only-CA, onlySomeReasons, indirectCRL, attribute certs; ¶5 identical encoding |
+| RFC 5280 §5.3, §5.3.1, §5.3.2, §5.3.3 | 3883-4014 | critical entry extension not processed: do not use the CRL; reason codes (7 unused, removeFromCRL only in delta CRLs); invalidity date; certificate issuer (first entry defaults to the CRL issuer, later entries inherit) |
+| RFC 5280 §4.2.1.13 | 2557-2696 | DP fields, cRLIssuer, nameRelativeToCRLIssuer appended to the cRLIssuer DN or the certificate issuer DN (¶6), ReasonFlags bits |
+| RFC 5280 §4.2.2 ¶3, §4.2.2.1 ¶7 | 2758-2764, 2786-2790 | `id-pkix` is 1.3.6.1.5.5.7, `id-ad` is `{ id-pkix 48 }`, `id-ad-ocsp` is `{ id-ad 1 }` |
+| RFC 10007 §3, §4 | 93-191 | step (f) amended: a version 3 CRL issuer certificate must carry keyUsage with cRLSign; version 1 and 2 not checked |
+| RFC 9608 §2, §4 | 166-187, 213-227 | noRevAvail `{ id-ce 56 }`, value NULL, MUST NOT be in a CA certificate; step (a)(3) skipped when it or ocsp-nocheck is present |
+| RFC 6960 §2.2, §4.2.2.1, §4.2.2.2.1 | 304-434, 864-880, 951-993 | good, revoked, unknown; thisUpdate and nextUpdate interval, an out-of-interval response unreliable, no nextUpdate means newer information always available; id-pkix-ocsp-nocheck `{ id-pkix-ocsp 5 }`, value NULL (OID via `rfc_grep`: B.1 lines 1891-1896) |
+
+**Not read:** RFC 5280 §5.2.2, §5.2.6, §5.2.7 text (the freshestCRL syntax is the cRLDistributionPoints one by x509kit's
+reading; certpath does not match a freshestCRL distribution point against a delta CRL), RFC 6960 §4 beyond the
+sections above (response parsing is a plan row), RFC 6960 §4.4 extensions. **Unverified:** that a CRL with a
+`certificateIssuer` extension but no `indirectCRL` is nonconforming (read from 5.3.3 ¶1, which defines the extension for
+indirect CRLs; the refusal is this crate's fail-closed choice, not a quoted rule).

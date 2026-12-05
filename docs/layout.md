@@ -19,7 +19,7 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 ## Modules
 
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
-`inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `basic`, `usage`, `critical` and
+`inputs`, `anchor`, `names` (ASCII subset), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `critical` and
 `result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `nameconstraints`, `policy` and
 `hostname` are stubs only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
@@ -30,7 +30,7 @@ flipping its rows in the same change.
 | `oids` | the extension and algorithm OIDs the algorithm consults | M1 |
 | `inputs`, `anchor` | the section 6.1.1 inputs, trust anchors, the 6.1.2 state | M2 |
 | `names` | DN, dNSName, rfc822Name, URI host and IP comparison | M3 |
-| `validity`, `sig`, `chain`, `revocation` | 6.1.3 (a) and the key and issuer handoff | M4 |
+| `validity`, `sig`, `chain`, `revocation`, `crl` | 6.1.3 (a) and the key and issuer handoff; `crl` is the 6.3 CRL checker | M4 |
 | `basic`, `usage` | CA constraints, path length, key usage, opt-in purpose | M5 |
 | `nameconstraints` | 4.2.1.10 with 6.1.3 (b), (c) and 6.1.4 (g) | M6 |
 | `policy` | the RFC 9618 valid_policy_graph and the policy steps | M7 |
@@ -59,3 +59,5 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `conformance.md` | PKITS, x509-limbo, Wycheproof, RFC 5280 appendix C |
 | `robustness.md` | the sweeps and bounds planned |
 | `oracles.md` | the one-off OpenSSL runs behind the generated chains, and where certpath differs |
+| `revocation.md` | CRL checking over caller-supplied CRLs, delta CRLs, the OCSP input records, the choices and gaps |
+| `mutations-revocation.md` | the mutants run against the revocation tests, and what each did |

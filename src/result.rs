@@ -13,7 +13,7 @@ use crate::critical::{self, Position};
 use crate::inputs::Inputs;
 use crate::names::{self, NameError};
 use crate::reader::CertView;
-use crate::revocation::{RevocationStatus, Status};
+use crate::revocation::{self, RevocationStatus, Status};
 use crate::sig::{self, SignatureRequest, SignatureVerifier, Verdict, WorkingKey};
 use crate::usage;
 use crate::validity::{self, Outside};
@@ -193,11 +193,13 @@ pub fn validate<'a>(
                 },
             )
         })?;
-        // 6.1.3 (a) (3)
-        match revocation.status(i, &cert, inputs.time) {
-            Status::NotRevoked => {}
-            Status::Revoked => return Err(err(Step::Revocation, i, Reason::Revoked)),
-            _ => return Err(err(Step::Revocation, i, Reason::RevocationUnknown)),
+        // 6.1.3 (a) (3), skipped by RFC 9608 4 for a certificate with noRevAvail or ocsp-nocheck.
+        if !revocation::skips_status_check(&cert) {
+            match revocation.status(i, &cert, inputs.time) {
+                Status::NotRevoked => {}
+                Status::Revoked => return Err(err(Step::Revocation, i, Reason::Revoked)),
+                _ => return Err(err(Step::Revocation, i, Reason::RevocationUnknown)),
+            }
         }
         // 6.1.3 (a) (4)
         if !chain::issuer_is_working_name(cert.issuer(), issuer_name)

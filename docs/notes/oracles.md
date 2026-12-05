@@ -34,3 +34,28 @@ The last row is a deliberate difference, not an agreement. These two cases hold 
 ## NIST PKITS 1.0.1
 
 Not an oracle but a corpus; see `docs/notes/conformance.md`.
+
+## Git's OpenSSL 3.5.6: revocation fixtures
+
+`tests/data/chains/crl/gen_crl.sh` (run once in an empty scratch directory outside the repository, with the same OpenSSL)
+made a P-256 root, an intermediate that signs certificates and CRLs, a good leaf (serial 5), a revoked leaf (serial 6,
+`keyCompromise`) and a leaf on hold (serial 7, `certificateHold`), the CRLs of both CAs (`openssl ca -gencrl`, lastUpdate
+2026-11-01, nextUpdate 2027-11-01, with a key identifier and a CRL number), and `oracle.txt`, the output of `openssl verify
+-attime ...` for nine combinations. Keys were discarded; the `.der` files are the fixtures; re-running gives other bytes.
+**OpenSSL is an oracle only**: no test runs it. `tests/crl.rs::openssl_fixtures` stands in for the signature check with a
+table of the signatures the files carry (the oracle verified them), so what it shows is that certpath reads OpenSSL's
+CRL encoding and decides as `openssl verify` did:
+
+| Case | `openssl verify` (2027-01-01 unless stated) | certpath |
+|---|---|---|
+| good leaf, `-crl_check_all`, both CRLs | OK | accepted |
+| revoked leaf (keyCompromise), on hold (certificateHold) | `certificate revoked` at depth 0 | `Revocation`, index 1, `Revoked` |
+| intermediate's CRL only, `-crl_check_all` | `unable to get certificate CRL` at depth 1 | `Revocation`, index 0, `RevocationUnknown` |
+| no CRL, `-crl_check` | `unable to get certificate CRL` at depth 0 | `RevocationUnknown` (certpath checks every certificate of the path, so index 0) |
+| time 2028-01-01 | `CRL has expired` at depths 0, 1 and 2 | `RevocationUnknown` at index 0 |
+| `-crl_check` (leaf only), intermediate's CRL only | OK | **differs**: certpath has no leaf-only mode, it checks the whole path; the case is not mirrored |
+| no checking requested | OK | **differs**: a caller that wants no checking passes `AssumeNotRevoked` |
+
+OpenSSL's `-crl_check_all` also checks the trust anchor's own certificate (depth 2) and so needs the root's CRL at
+time 2028; certpath's anchor is a name and a key and is never checked.
+

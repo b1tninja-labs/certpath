@@ -62,3 +62,23 @@ so a verifier must accept SHA-1 for this vector.
 ## Corpus terms
 
 D10 in `ROADMAP.md`.
+
+## PKITS revocation cases (sections 4.4, 4.14, 4.15)
+
+`tests/data/pkits_crl_cases.tsv` holds 66 cases (21 of 4.4, 35 of 4.14, 10 of 4.15) with the certificate stems and the CRL
+stems, extracted by a throwaway script (outside the tree) from pkix's `tests/pkits_cases.py`. **Second-hand, like
+`pkits_cases.tsv`:** PKITS.pdf was not read here, so the expected results (and which listed certificates are path
+members) are pkix's record, not a reading of the document. The pkix record lists the certificates of CRL issuers
+(`indirectCRL CA1`, `... cRLIssuer`, `Separate ... CRL Signing Cert`) among the path; the harness
+(`tests/support/pkits.rs::run_crl_case`) takes the path to be the chain from the target back by issuer and subject names and
+hands every other listed certificate to `CrlChecker` as a CRL issuer (with the path from the anchor to it). The data is the
+same corpus as `pkits_cases.tsv` (`CERTPATH_PKITS_DIR`; public domain per the CSRC page, D10); nothing from it is committed
+except the case table.
+
+`conformance::pkits_revocation_cases_via_caller_status` runs all 66 with an accept-everything verifier (the case that
+needed signatures, 4.4.4, is a CRL whose signature BIT STRING has an unused bit, refused structurally);
+`extras/certpath-tlskit/tests/pkits_revocation.rs` runs the same 66 with real RSA signatures through `tlskit`. Both pass:
+all 66 match the recorded result. 4.4.21 (CRL signing certificate revoked by the root's CRL) needs the nested check of
+the CRL issuer's path. The PKITS cases of sections 4.5 and 4.7 that involve CRLs (self-issued CRL signing keys, key usage
+of the CRL issuer) are not run: their recorded paths are the open question of `PATH_UNVERIFIED` (D13).
+

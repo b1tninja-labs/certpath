@@ -80,7 +80,7 @@
 //! passes, and the caller's answer is final: a verifier that returns [`Verdict::Accepted`] for everything (as the
 //! example above does, to stay dependency free) makes every path "valid". The repository's `extras/certpath-tlskit`
 //! package is the real one, over `tlskit::sigverify`: RSA PKCS#1 and ECDSA with SHA-256, SHA-384 and SHA-512 (and
-//! SHA-1 only when asked for); it answers [`Verdict::Unsupported`] for the rest (RSASSA-PSS, EdDSA, DSA), which fails
+//! SHA-1 only when asked for); it answers [`Verdict::Unsupported`] for the rest (RSASSA-PSS, `EdDSA`, DSA), which fails
 //! the path distinctly from a signature that does not verify. The OCSP checker ([`ocsp`]) likewise takes the
 //! caller's digests.
 //!

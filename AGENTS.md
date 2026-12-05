@@ -30,15 +30,20 @@ worktree), as `.github/workflows/ci.yml` lays them out:
 
 The tlskit adapter and the real-signature tests are a separate package, `extras/certpath-tlskit` (it needs `../tlskit`
 beside this repository too): run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`
-from that directory. NIST PKITS runs only with `CERTPATH_PKITS_DIR` set to the extracted corpus (see
+from that directory. The network half of revocation checking is another, `extras/certpath-fetch` (an HTTP/1.1 client over
+`std`, CRL and OCSP fetching, `fetch_and_check`; `docs/notes/fetch.md`): the same three commands, `RUSTDOCFLAGS="-D warnings"
+cargo doc --no-deps` and `cargo +1.85 build`, and the same again with `--features https` (tlskit over the same `TcpStream`).
+Its tests run loopback servers on `std` and reach no network; the one that needs a live OpenSSL responder is `#[ignore]`d.
+NIST PKITS runs only with `CERTPATH_PKITS_DIR` set to the extracted corpus (see
 `tests/support/pkits.rs`); `CERTPATH_PKITS_REQUIRED=1` turns a missing corpus into a failure.
 
 ## Invariants
 
 1. **First-party only (owner, 2026-12-04).** The core crate's `[dependencies]` hold one path dependency, the sibling
    `x509kit` (which brings `berkit`), and nothing else, `[dev-dependencies]` included; it does **not** depend on
-   `tlskit`. The adapter package `extras/certpath-tlskit` may name only `certpath`, `x509kit` and `tlskit`
-   (`tests/nostd.rs::manifest_has_no_third_party_dependency` checks both manifests). No ASN.1 codec, hash or
+   `tlskit`. The adapter package `extras/certpath-tlskit` may name only `certpath`, `x509kit` and `tlskit`, and
+   `extras/certpath-fetch` only these and `berkit`, `tlskit-io` and, in tests, `certpath-tlskit`
+   (`tests/nostd.rs::manifest_has_no_third_party_dependency` checks all three manifests). No ASN.1 codec, hash or
    big-integer code is written here: DER is `berkit`, certificate fields are `x509kit`, signatures are the caller's
    verifier.
 2. **The matrix and the code agree.** `ROADMAP.md` rows are `Status | Obligation | Anchor | Test`. A row is `[ok]` only

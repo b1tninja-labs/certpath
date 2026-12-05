@@ -1,7 +1,10 @@
 # Crate layout
 
-A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapter package `extras/certpath-tlskit` (its own
-`Cargo.toml` with an empty `[workspace]`, so it is not a member of any workspace and the core crate never resolves tlskit).
+A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus two separate packages under `extras/`, each with its own
+`Cargo.toml` and an empty `[workspace]`, so neither is a member of any workspace and the core crate never resolves what they
+depend on: the adapter `extras/certpath-tlskit` (the verifier and digests over tlskit) and `extras/certpath-fetch` (the network
+half of revocation checking: an HTTP/1.1 client, CRL and OCSP fetching, `fetch_and_check`; `docs/notes/fetch.md`). Their tests are
+named in `ROADMAP.md` as `<package>/<file>::<test>` (`extras/<package>/tests/<file>.rs`); `tests/roadmap_rows.rs` reads them there.
 
 - Library code lives under `src/`, one flat module per file. `lib.rs` holds the crate documentation, the module
   declarations and the re-exports; the crate is `#![no_std]` with `extern crate alloc`.
@@ -16,7 +19,8 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 - `ROADMAP.md` is the obligation matrix, `docs/sources.md` the specification spine, `docs/notes/<area>.md` the
   per-area reading record.
 - Dependencies: the core crate has one, `x509kit` by relative path (`../x509kit`, which brings `berkit`), declared in
-  `Cargo.toml`; `tlskit` appears only in `extras/certpath-tlskit` (`ROADMAP.md` D1 and D4, `docs/notes/dependencies.md`).
+  `Cargo.toml`; `tlskit` appears only in `extras/certpath-tlskit` and, behind the feature `https`, in `extras/certpath-fetch`
+  (`ROADMAP.md` D1 and D4, `docs/notes/dependencies.md`). CI builds both extras (`.github/workflows/ci.yml`, job `extras`).
 - `tests/common/mod.rs` is shared test support (a small DER writer for certificates with chosen fields, verifiers that
   record or decide by table); `tests/support/pkits.rs` is the PKITS harness shared with the extras package; `tests/support/polcerts.rs`
   builds certificates with policy extensions (`policy`, `reader`, `result` and `robustness` tests);
@@ -25,7 +29,7 @@ A single crate: `Cargo.toml`, `src/`, `tests/`, `docs/`, plus the separate adapt
 ## Modules
 
 Each module has a test file of the same name under `tests/`, whose stubs are named by the rows. Built so far: `reader`,
-`inputs`, `anchor`, `names` (RFC 4518 preparation; `src/names/prep.rs` and the generated `src/names/unidata.rs`; IDNA2008, `src/names/idna.rs` with the generated `src/names/idna_data.rs`, tested by `tests/idna.rs`; URI and IRI normalization, `src/names/uri.rs`, tested by `tests/uri.rs`), `validity`, `sig`, `chain`, `revocation`, `crl`, `basic`, `usage`, `policy`, `critical` and
+`inputs`, `anchor`, `names` (RFC 4518 preparation; `src/names/prep.rs` and the generated `src/names/unidata.rs`; IDNA2008, `src/names/idna.rs` with the generated `src/names/idna_data.rs`, tested by `tests/idna.rs`; URI and IRI normalization, `src/names/uri.rs`, tested by `tests/uri.rs`), `validity`, `sig`, `chain`, `revocation`, `crl`, `crl_select` (the CRL pointers of a certificate and the choice of CRLs from a pool; tests `tests/crl_select.rs`), `basic`, `usage`, `policy`, `critical` and
 `result` (which holds `validate`); `oids` is x509kit's table, checked by a test; `ocsp` (the OCSP response checker; tests `tests/ocsp.rs`), `name_constraints` (its tests are `tests/nameconstraints.rs`: the matrix names tests `nameconstraints::...`) is built;
 `hostname` is a stub only. Add a module by creating `src/<module>.rs`, declaring it in `lib.rs`, filling its stubs and
 flipping its rows in the same change.
@@ -37,6 +41,7 @@ flipping its rows in the same change.
 | `inputs`, `anchor` | the section 6.1.1 inputs, trust anchors, the 6.1.2 state | M2 |
 | `names` | DN, dNSName, rfc822Name, URI host and IP comparison | M3 |
 | `validity`, `sig`, `chain`, `revocation`, `crl` | 6.1.3 (a) and the key and issuer handoff; `crl` is the 6.3 CRL checker | M4 |
+| `crl_select` | the URIs of `cRLDistributionPoints` and `freshestCRL`, the complete and delta CRL chosen from a pool of fetched ones, what is missing (RFC 5280 6.3.3 (a), 5.2.6); no I/O, the fetching is `extras/certpath-fetch` | M11 |
 | `basic`, `usage` | CA constraints, path length, key usage, opt-in purpose | M5 |
 | `name_constraints` | 4.2.1.10 with 6.1.3 (b), (c) and 6.1.4 (g) | M6 |
 | `policy` | the RFC 9618 valid_policy_graph and the policy steps | M7 |
@@ -81,4 +86,6 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `audit.md` | the 2026-12-04 mutation audit of the core crate and the adapter; its tests are `tests/audit.rs` and `extras/certpath-tlskit/tests/audit.rs` |
 | `compliance.md` | the 2026-12-05 conformance matrix: how it was read, what it measured and what it found |
 | `mutations-compliance.md` | the mutants run against the matrix tests and the sync checker, and what each did |
+| `fetch.md` | CRL pointers and selection (`src/crl_select.rs`) and `extras/certpath-fetch`: the HTTP client, address policy, CRL and OCSP fetching, `fetch_and_check`, the choices and what was read |
+| `mutations-fetch.md` | the mutants run against the selection, the HTTP client, the address policy, the CRL and OCSP fetching and `fetch_and_check`, and what each did |
 | `mutations-legacy-strings.md` | the mutants run against the Teletex, BMP and Universal string names, the `ub-*` bounds and the key identifier checks |

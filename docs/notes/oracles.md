@@ -219,3 +219,35 @@ strings of each type with surrogates, out-of-range values and odd lengths): the 
 no surrogate cell, a refusal wherever Python refuses, and a refusal for every BMPString surrogate cell, including the valid UTF-16
 pairs Python decodes, by the UCS-2 rule (`names::bmp_and_universal_transcoding_agrees_with_python_codecs`). The repository stays Rust only; the
 tool is not run by any test.
+
+## Git's OpenSSL 3.5.6: OCSP request encoding and responder (`extras/certpath-fetch`, 2026-12-05)
+
+Two one-time checks of the request `certpath_fetch::ocsp::build_request` writes and of its transport. Nothing here is run by
+the test suite except the first, which reads fixtures that were made once.
+
+1. **Encoding, byte for byte.** `tests/data/ocsp/req-*.der` were written by `openssl ocsp -issuer ca.pem -cert leaf.pem
+   [-sha256] [-no_nonce] -reqout` (`tests/data/ocsp/gen_ocsp.sh`; the nonce OpenSSL chose is in `requests.txt`). For seven of
+   them (SHA-1 and SHA-256 `CertID`, with and without a nonce, an RSA issuer, another CA) `build_request`, given the same
+   certificate, issuer key, hash and nonce, writes the identical octets: `hashAlgorithm` with NULL parameters, the version
+   not encoded, no requestor, the nonce as `[2] EXPLICIT { { nonce, OCTET STRING { OCTET STRING } } }`
+   (`certpath-fetch/ocsp_request::requests_are_byte_for_byte_what_openssl_builds`). The RFC 9654 2.1 example extension is a second,
+   independent vector (`the_nonce_extension_is_the_example_of_rfc_9654_2_1`). The two-certificate request (`req-two.der`) is not
+   written: RFC 9919 3.1.1 asks for one `Request`.
+2. **A live responder.** A scratch directory outside the repository, an EC P-256 CA, two leaves (serial 0x1001 valid, 0x1002 revoked
+   keyCompromise) and the database `index.txt` as in `gen_ocsp.sh`, then
+   `openssl ocsp -port 18981 -index index.txt -CA ca.pem -rsigner ca.pem -rkey ca.key -rmd sha256 -nrequest 8 -ndays 7 -text`
+   (this build takes only a port number after `-port`, so the responder listened on every interface for the seconds of the run;
+   `-nrequest 8` ended it; keys discarded). The ignored test `certpath-fetch/openssl_responder::requests_encoded_here_are_answered_by_openssls_responder`
+   (`CERTPATH_FETCH_OPENSSL_DIR`, `CERTPATH_FETCH_OPENSSL_URL`) sent, for each leaf, a `CertID` of SHA-1 and of SHA-256, each by `GET`
+   and by `POST`, with a 32-octet nonce: 8 requests, and OpenSSL answered each (`-text` printed the decoded request, hash
+   algorithm, name hash, key hash, serial and nonce, equal to ours). `certpath::ocsp::check_response` with tlskit's ECDSA P-256
+   and SHA digests accepted all 8 as `successful`, signed by the issuer, nonce matched, status `good` for 0x1001 and `revoked`
+   for 0x1002. The `GET` targets OpenSSL logged are `/` and the percent-encoded standard base64 (`%2F`, `%3D`, `%2B`), which it
+   decoded: the RFC 9919 6 form, not base64url. It answers a `POST` sent to `/`.
+
+The CRL side of the loopback tests uses the fixtures of the section "Git's OpenSSL 3.5.6: revocation fixtures" (`tests/data/chains/crl`:
+`openssl ca -gencrl` output, verified once with `openssl verify -crl_check_all`, verdicts in `oracle.txt`); `fetch_and_check`
+gives the same verdicts for the leaves of that chain with the CRLs fetched over HTTP from the distribution point in the leaf
+(`certpath-fetch/fetch_check::the_openssl_chain_gets_the_oracles_verdicts_from_crls_fetched_from_its_distribution_points`).
+No third-party HTTP peer was used: the HTTP client is checked against its own loopback servers and, for OCSP, against OpenSSL's
+responder, whose HTTP is its own (`AGENTS.md` invariant 10).

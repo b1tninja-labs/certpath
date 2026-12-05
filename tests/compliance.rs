@@ -641,11 +641,75 @@ fn iris_and_uri_normalisation_for_uri_name_constraints() {
     );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B4.
+/// Backlog B4 (RFC 5280 5.2.6, 6.3.3 (a)): the freshestCRL pointer of a certificate, or of its complete CRL, names the
+/// delta CRL, and of the CRLs a caller has fetched the selection picks that delta (not another one) to bring the
+/// complete CRL up to date; a delta CRL that does not combine with it is not taken. The network half is
+/// `extras/certpath-fetch`; the whole is `crl_select::*` and `certpath-fetch/fetch_check::*`.
 #[test]
-#[ignore = "not implemented: freshestCRL pointers drive delta CRL selection and cache update"]
 fn freshest_crl_pointers_select_the_delta_crl() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::crl_select::{
+        CrlKind, Missing, Options, PointerSource, crl_pointers, pointers, select,
+    };
+    use crl_builder::{CrlBuilder, Dp, crl_dp_ext, freshest_ext};
+    let cert = Builder::new("Root", "Leaf", 3)
+        .with(crl_dp_ext(&[Dp::uri("http://crl.example/complete.crl")]))
+        .with(freshest_ext(&[Dp::uri("http://crl.example/delta.crl")]))
+        .build();
+    let view = certpath::CertView::read(&cert, &x509kit::Policy::STRICT).unwrap();
+    // The certificate's pointers: the complete CRL by its distribution point, the delta CRL by its freshestCRL.
+    let p = pointers(&view).unwrap();
+    let list: Vec<(&str, CrlKind, PointerSource)> =
+        p.uris.iter().map(|u| (u.uri, u.kind, u.source)).collect();
+    assert_eq!(
+        list,
+        [
+            (
+                "http://crl.example/complete.crl",
+                CrlKind::Complete,
+                PointerSource::CrlDistributionPoints
+            ),
+            (
+                "http://crl.example/delta.crl",
+                CrlKind::Delta,
+                PointerSource::CertificateFreshestCrl
+            ),
+        ]
+    );
+    // The fetched CRLs: a complete one (number 5), a delta that updates it (6 on base 5) and one that does not
+    // (base 9: the complete CRL's number 5 is below it), in this order.
+    let complete = CrlBuilder::new(&cn("Root")).number(5).build();
+    let good_delta = CrlBuilder::new(&cn("Root")).delta(6, 5).build();
+    let wrong_delta = CrlBuilder::new(&cn("Root")).delta(10, 9).build();
+    let pool: [&[u8]; 3] = [&wrong_delta, &complete, &good_delta];
+    let s = select(&pool, &view, T2027, &Options::default()).unwrap();
+    assert_eq!(
+        (s.points[0].complete, s.points[0].delta),
+        (Some(1), Some(2))
+    );
+    assert!(s.is_complete());
+    // Without the delta that combines, the selection says the delta CRL is what is missing, not the complete one.
+    let s = select(
+        &[&complete, &wrong_delta],
+        &view,
+        T2027,
+        &Options::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        s.missing().collect::<Vec<_>>(),
+        [(Some(0), Missing::DeltaCrl)]
+    );
+    // The complete CRL's own freshestCRL names its delta CRLs when the certificate does not (5.2.6).
+    let with_pointer = CrlBuilder::new(&cn("Root"))
+        .number(5)
+        .ext(freshest_ext(&[Dp::uri(
+            "http://crl.example/other-delta.crl",
+        )]))
+        .build();
+    let own = crl_pointers(&with_pointer, &x509kit::Policy::STRICT).unwrap();
+    assert_eq!(own.uris.len(), 1);
+    assert_eq!(own.uris[0].uri, "http://crl.example/other-delta.crl");
+    assert_eq!(own.uris[0].source, PointerSource::CrlFreshestCrl);
 }
 
 /// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B5.

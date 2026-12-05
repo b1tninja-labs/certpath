@@ -115,12 +115,24 @@ fn manifest_has_no_third_party_dependency() {
     // The core crate's dependencies are the first-party siblings x509kit and berkit, by path (berkit is named since
     // src/ocsp.rs walks DER directly).
     // The tlskit adapter is a separate package under extras/, whose manifest may name only certpath, x509kit and
-    // tlskit, also by path.
+    // tlskit, also by path. So is the fetch package, which may also name berkit (DER of the OCSP request), tlskit-io
+    // (the blocking driver of the optional `https` feature) and, for its tests, the adapter.
     let manifests = [
         ("Cargo.toml", &["berkit", "x509kit"][..]),
         (
             "extras/certpath-tlskit/Cargo.toml",
             &["certpath", "x509kit", "tlskit"][..],
+        ),
+        (
+            "extras/certpath-fetch/Cargo.toml",
+            &[
+                "berkit",
+                "certpath",
+                "certpath-tlskit",
+                "tlskit",
+                "tlskit-io",
+                "x509kit",
+            ][..],
         ),
     ];
     for (file, allowed) in manifests {

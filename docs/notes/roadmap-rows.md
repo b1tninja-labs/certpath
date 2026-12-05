@@ -49,3 +49,11 @@ ends with `Depends on:` naming tests that exist, are not its own, and sit in the
 | `use std::fmt::Debug` in `src/lib.rs` | the compiler refuses first (`no_std`); `std_paths` is exercised on strings in `library_source_names_no_std_path` |
 | `RFC 9618` misspelt in `docs/sources.md` | `every_rfc_in_the_matrix_is_in_sources` fails |
 | a note renamed in `docs/layout.md` | `every_note_is_listed_in_layout` fails |
+
+## Tests of the extras packages
+
+A test that needs `tlskit` or a socket cannot live in the core crate, so a Test cell may name it as `<package>/<file>::<test>`, which
+`tests/roadmap_rows.rs` reads from `extras/<package>/tests/<file>.rs`. The packages are `certpath-tlskit` (the signature adapter) and
+`certpath-fetch` (the network half of revocation checking, 2026-12-05); a prefix that is no package is a file of the core's `tests/`.
+`roadmap_rows::member_qualified_tests_are_read_from_the_adapter_package` checks the lookup for both, and
+`tests/compliance_sync.rs` reads the compliance tables' test cells the same way.

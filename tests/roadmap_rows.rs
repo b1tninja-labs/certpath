@@ -20,9 +20,13 @@ use std::path::Path;
 
 const ROADMAP: &str = include_str!("../ROADMAP.md");
 
-/// A module written `certpath-tlskit/<file>` in a Test cell is `extras/certpath-tlskit/tests/<file>.rs`.
-const MEMBER_PREFIX: &str = "certpath-tlskit/";
-const MEMBER_TESTS: &str = "extras/certpath-tlskit/tests";
+/// A module written `<package>/<file>` in a Test cell is `extras/<package>/tests/<file>.rs`: the tests of the extras
+/// packages (`certpath-tlskit`, the signature adapter; `certpath-fetch`, the network half of revocation checking),
+/// which need a dependency the core crate must not have. Each entry is a prefix and the directory of its tests.
+const MEMBERS: &[(&str, &str)] = &[
+    ("certpath-tlskit/", "extras/certpath-tlskit/tests"),
+    ("certpath-fetch/", "extras/certpath-fetch/tests"),
+];
 
 /// Rows whose Test cell may say `review, no test` instead of naming a test. None.
 const REVIEW_ONLY: &[&str] = &[];
@@ -341,12 +345,15 @@ fn read_test_file(
     module: &str,
     cache: &mut BTreeMap<String, Option<String>>,
 ) -> Option<String> {
-    // `certpath-tlskit/<file>` names a test of the adapter package, `extras/certpath-tlskit/tests/<file>.rs`: a
-    // test that needs `tlskit` cannot live in the core crate, which depends on no signature code.
-    let path = match module.strip_prefix(MEMBER_PREFIX) {
-        Some(file) => root.join(MEMBER_TESTS).join(format!("{file}.rs")),
-        None => root.join("tests").join(format!("{module}.rs")),
-    };
+    // `<package>/<file>` names a test of an extras package, `extras/<package>/tests/<file>.rs`: a test that needs
+    // `tlskit` (or sockets) cannot live in the core crate, which depends on no signature code and does no I/O.
+    let path = MEMBERS
+        .iter()
+        .find_map(|(prefix, dir)| module.strip_prefix(prefix).map(|file| (dir, file)))
+        .map_or_else(
+            || root.join("tests").join(format!("{module}.rs")),
+            |(dir, file)| root.join(dir).join(format!("{file}.rs")),
+        );
     cache
         .entry(module.to_owned())
         .or_insert_with(|| std::fs::read_to_string(path).ok())
@@ -666,6 +673,18 @@ fn member_qualified_tests_are_read_from_the_adapter_package() {
     let f = find_fn(&adapter, "tlskit_adapter_maps_x509_algorithms").expect("the adapter test");
     assert!(f.has_test_attr && !f.ignored);
     assert!(read_test_file(root, "certpath-tlskit/no_such_file", &mut cache).is_none());
+    // The same for the fetch package: `certpath-fetch/<file>` is `extras/certpath-fetch/tests/<file>.rs`.
+    let fetch = read_test_file(root, "certpath-fetch/http", &mut cache).expect("http.rs");
+    let f = find_fn(
+        &fetch,
+        "a_get_carries_the_fields_of_rfc_9112_and_nothing_else",
+    )
+    .expect("the fetch test");
+    assert!(f.has_test_attr && !f.ignored);
+    assert!(read_test_file(root, "certpath-fetch/no_such_file", &mut cache).is_none());
+    // A test of one package is not found in the other, nor in the core crate.
+    assert!(read_test_file(root, "certpath-tlskit/http", &mut cache).is_none());
+    assert!(read_test_file(root, "http", &mut cache).is_none());
     // The core crate has no file of that name, so the unqualified form does not find it.
     assert!(read_test_file(root, "adapter", &mut cache).is_none());
 }

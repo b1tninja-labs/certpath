@@ -118,3 +118,79 @@ jobs:
         working-directory: certpath/extras/certpath-tlskit
       - run: cargo test
         working-directory: certpath/extras/certpath-tlskit
+      - run: cargo doc --no-deps
+        working-directory: certpath/extras/certpath-tlskit
+        env:
+          RUSTDOCFLAGS: -D warnings
+  # The network half of revocation checking (extras/certpath-fetch): the same gates as the core, once without the `https`
+  # feature and once with it (tlskit and tlskit-io, first-party, beside this repository). The tests run loopback servers
+  # written on std; nothing here reaches the network.
+  extras_fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: certpath
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/x509kit
+          path: x509kit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/berkit
+          path: berkit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/tlskit
+          path: tlskit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/pemkit
+          path: pemkit
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+        working-directory: certpath/extras/certpath-fetch
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: certpath/extras/certpath-fetch
+      - run: cargo clippy --all-targets --features https -- -D warnings
+        working-directory: certpath/extras/certpath-fetch
+      - run: cargo test
+        working-directory: certpath/extras/certpath-fetch
+      - run: cargo test --features https
+        working-directory: certpath/extras/certpath-fetch
+      - run: cargo doc --no-deps --features https
+        working-directory: certpath/extras/certpath-fetch
+        env:
+          RUSTDOCFLAGS: -D warnings
+  # The declared minimum supported Rust version for both extras packages.
+  extras_msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: certpath
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/x509kit
+          path: x509kit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/berkit
+          path: berkit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/tlskit
+          path: tlskit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/pemkit
+          path: pemkit
+      - uses: dtolnay/rust-toolchain@1.85
+      - run: cargo build
+        working-directory: certpath/extras/certpath-tlskit
+      - run: cargo build
+        working-directory: certpath/extras/certpath-fetch
+      - run: cargo build --features https
+        working-directory: certpath/extras/certpath-fetch

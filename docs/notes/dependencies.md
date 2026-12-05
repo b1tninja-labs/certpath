@@ -7,7 +7,7 @@ decision of 2026-12-04, recorded in the rows for x509kit, pemkit and certpath).
 |---|---|---|
 | `x509kit` (`D:/code/x509kit`, repository `b1tninja-labs/x509kit`, public) | certificate and extension reader; replaces `x509read` | core crate: `x509kit = { path = "../x509kit" }` |
 | `berkit` (`D:/code/berkit/crates/berkit`, public) | DER reader | not named: x509kit declares `../berkit/crates/berkit`, so berkit is checked out beside both |
-| `tlskit` (`D:/code/tlskit`, private) | signature arithmetic, via `sigverify` | `extras/certpath-tlskit` only: `../../../tlskit` |
+| `tlskit` (`D:/code/tlskit`, private) | signature arithmetic, via `sigverify` | `extras/certpath-tlskit`: `../../../tlskit`; and, behind the feature `https` only, `extras/certpath-fetch` (with `../../../tlskit/tlskit-io`) |
 | `pemkit` | PEM and key containers | not used by certpath (no PEM is read); checked out in the extras CI job only because `tlskit`'s workspace members name it |
 
 x509kit re-exports berkit's `BitString`, `ObjectIdentifier` and `Arc`, which is all certpath's interface needs; building an
@@ -41,3 +41,12 @@ core manifest now names `berkit = { path = "../berkit/crates/berkit" }` beside `
 x509kit already requires, so no checkout changes. `tests/nostd.rs` allows it and `tests/build.rs` requires the path. The
 extras package is unaffected (it still names only `certpath`, `x509kit`, `tlskit`). A public `x509kit` OCSP decoder would let
 this edge go; that is a request to x509kit's owner, not a patch here.
+
+## `extras/certpath-fetch` (2026-12-05)
+
+The network half of revocation checking (backlog B4, `docs/notes/fetch.md`) is a second extras package with its own empty
+`[workspace]`. Its manifest names `certpath` (`../..`), `x509kit`, `berkit` (`../../../berkit/crates/berkit`), the optional `tlskit`
+and `tlskit-io` (the feature `https`) and, as a dev-dependency only, `certpath-tlskit` (real signatures and digests in its tests),
+all by path; `tests/nostd.rs::manifest_has_no_third_party_dependency` checks the three manifests. The CI jobs `extras_fetch`
+and `extras_msrv` check out the same five siblings as the `extras` job. The core crate is unaffected: it has no I/O and does not
+depend on the package (`certpath::crl_select`, the part of B4 that needs none, is in the core).

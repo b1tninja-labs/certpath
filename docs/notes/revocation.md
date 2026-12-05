@@ -3,7 +3,9 @@
 Written 2026-12-04. `src/crl.rs` implements RFC 5280 6.1.3 (a) (3) by the algorithm of 6.3 over CRLs the caller hands in;
 `src/revocation.rs` keeps the caller trait, the status type, the missing-information policy, the OCSP input records
 and the `noRevAvail` / `ocsp-nocheck` skip. Sources and line numbers are in `docs/sources.md` ("Revocation" section).
-Certpath fetches nothing: where 6.3.3 (a) says to obtain a newer CRL, the answer is "no applicable CRL".
+Certpath fetches nothing: where 6.3.3 (a) says to obtain a newer CRL, the answer is "no applicable CRL". What to fetch, and which of the
+CRLs fetched to use, is `certpath::crl_select` (no I/O, `docs/notes/fetch.md`), and the fetching is the extras package
+`extras/certpath-fetch`, which hands the checker the CRLs it obtained.
 
 ## Shape
 
@@ -51,7 +53,7 @@ mask union. After the certificate's DPs, the assumed DP of paragraph 35 over eve
 - **Delta needed and absent**: with use-deltas set and `freshestCRL` in the certificate or the complete CRL, a complete
   CRL with no applicable current delta can still revoke (an entry stands) but cannot clear the certificate:
   `Cause::DeltaRequired`. 6.3.3 (a) (2) says to obtain the delta; certpath cannot.
-- **Which delta**: certpath does not match the `freshestCRL` distribution point to the delta CRL (the text reads "obtain a
+- **Which delta** (in the checker; `crl_select::select` chooses the same way, and `crl_select::pointers` and `crl_pointers` give the URIs to fetch from): certpath does not match the `freshestCRL` distribution point to the delta CRL (the text reads "obtain a
   delta CRL ... as specified in 5.2.4", and the combination rules of 5.2.4 are those checked). Among the deltas that
   satisfy 5.2.4 (a) to (d), 6.3.3 (c) and are current, the one with the latest `thisUpdate` is used (5.2.4 paragraph 23).
 - **`invalidityDate` and `revocationDate`** decide nothing (6.3.3 (j) looks at the entry only). A revocation date after

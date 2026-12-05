@@ -167,3 +167,29 @@ Not RFCs: the Unicode Character Database 18.0.0 (`https://www.unicode.org/Public
 "IDNA Rules and Derived Property Values" table of 12.0.0 (`idna-tables-properties.csv`, SHA-256 160b72e3...3dd743; CC0); the `idna`
 package 3.20 (a one-time differential, `tools/idna_oracle.py`); `D:\code\idnawire` (first-party, one-time); Python's `punycode` codec
 (vectors, `tools/punycode_vectors.py`).
+
+## Fetching revocation information (backlog B4, `src/crl_select.rs`, `extras/certpath-fetch`, `docs/notes/fetch.md`)
+
+Read through `rfc_read` on 2026-12-05 (line numbers are the tool's); `rfc_info` run for RFC 2585 (PROPOSED STANDARD, current), RFC 9919
+(PROPOSED STANDARD, current, obsoletes RFC 5019), RFC 9110 and RFC 9112 (INTERNET STANDARD, current), RFC 6890 (BEST CURRENT PRACTICE,
+current), RFC 9637 (INFORMATIONAL, current, updates RFC 3849). The note `fetch.md` has the choices and what was not read.
+
+| Ref | Lines | What it was read for |
+|---|---|---|
+| RFC 5280 §4.2.1.13, §4.2.1.15 | 2557-2696, 2718-2742 | the distribution points, the URI semantics, the delta CRL pointer |
+| RFC 5280 §4.2.2.1 | 2766-2894 | `id-ad-ocsp` and its access location |
+| RFC 5280 §5.2.4, §5.2.6 | 3484-3658, 3769-3793 | the four conditions to combine a delta CRL, the latest current delta; freshestCRL in a CRL |
+| RFC 5280 §6.3.3 | 5201-5398 | the algorithm, step (a) the cache update |
+| RFC 5280 §8 | 5681-5942 | paragraphs 18 and 19: the links of corrupted certificates, `https` and circular dependencies |
+| RFC 2585 §4 | 215-318 | the media type `application/pkix-crl` |
+| RFC 6960 §4.1.1, A.1, A.2 | 609-714, 1665-1698 | the request, the GET and POST forms, the response type |
+| RFC 9919 §3.1.1, §6, §8.7 | 189-238, 489-528, 754-765 | one request, SHA-256, no single extensions; 255 octets for the whole URL; base64 then URL-encoded |
+| RFC 9654 §2.1 | 110-169 | the nonce extension and its example, 32 octets for a requester |
+| RFC 4648 §5, §10 | 357-426, 661-747 | the standard and URL-safe alphabets, the test vectors |
+| RFC 3986 §5.2.2, §5.2.3, §5.4 | 1731-1836, 1982-2115 | reference resolution and its examples |
+| RFC 9110 §4.2.4, §7.2, §8.3.1, §10.2.2, §12.5.3, §15.4 | 1199-1219, 2412-2445, 2972-3005, 4734-4798, 5525-5614, 7230-7531 | userinfo; Host; media types; Location; Accept-Encoding; redirects |
+| RFC 9112 §2.2, §3, §4, §5, §6.3, §7.1 | 262-325, 371-644, 645-694, 695-765, 912-1028, 1044-1164 | message parsing, request line, status line, fields and folds, body length, chunked |
+| RFC 6890 §2.2.2, §2.2.3 | 292-1106 | the IPv4 and IPv6 special-purpose registries, the Global column |
+| RFC 9637 §6 | line 137 (grep) | 3fff::/20, documentation |
+
+**Unread:** RFC 8190 (updates RFC 6890); RFC 9111 (caching); RFC 9110 sections other than those above; RFC 9112 section 9; RFC 4516.

@@ -7,7 +7,8 @@
 //! - every row has a status of `ok`, `partial`, `open`, `na` or `deviation`, a level and a role from the stated
 //!   vocabularies, a unique id and a short statement;
 //! - an `ok` row names at least one test, and every test a row names exists as a live `#[test]` (named as in
-//!   `ROADMAP.md`: `module::name` for `tests/<module>.rs`, `certpath-tlskit/<file>::name` for the adapter package);
+//!   `ROADMAP.md`: `module::name` for `tests/<module>.rs`, `certpath-tlskit/<file>::name` for the adapter package,
+//!   `certpath-fetch/<file>::name` for the fetch package);
 //! - an `open` row names an `#[ignore = "not implemented: ..."]` stub, which is also the first test of an open
 //!   `ROADMAP.md` row;
 //! - `partial`, `open`, `na` and `deviation` rows say why in the note, and a `deviation` names an owner decision
@@ -105,16 +106,28 @@ fn parse(text: &str) -> (Vec<Row>, Vec<String>) {
 /// What the tests directory says about `module::name`: `Some(ignored)` when a `#[test] fn name` exists there.
 fn test_state(test: &str) -> Option<bool> {
     let (module, name) = test.split_once("::")?;
-    let path = module.strip_prefix("certpath-tlskit/").map_or_else(
-        || format!("{}/tests/{module}.rs", env!("CARGO_MANIFEST_DIR")),
-        |file| {
-            format!(
-                "{}/extras/certpath-tlskit/tests/{file}.rs",
-                env!("CARGO_MANIFEST_DIR")
-            )
-        },
-    );
+    let path = ["certpath-tlskit", "certpath-fetch"]
+        .iter()
+        .find_map(|package| {
+            module
+                .strip_prefix(&format!("{package}/"))
+                .map(|file| (package, file))
+        })
+        .map_or_else(
+            || format!("{}/tests/{module}.rs", env!("CARGO_MANIFEST_DIR")),
+            |(package, file)| {
+                format!(
+                    "{}/extras/{package}/tests/{file}.rs",
+                    env!("CARGO_MANIFEST_DIR")
+                )
+            },
+        );
     let source = std::fs::read_to_string(Path::new(&path)).ok()?;
+    state_in_source(&source, name)
+}
+
+/// `Some(ignored)` when `source` has a `#[test] fn name`; split out so that a crafted source can check the reading.
+fn state_in_source(source: &str, name: &str) -> Option<bool> {
     let mut attrs: Vec<&str> = Vec::new();
     for line in source.lines() {
         let t = line.trim();
@@ -245,7 +258,8 @@ fn check(
 
 fn real_test_problems() -> Vec<String> {
     let stubs = open_row_stubs();
-    assert!(!stubs.is_empty(), "the open roadmap rows are read");
+    // Every backlog row is built (2026-12-05): no open row, hence no stub, remains. The set is still read so that a
+    // future open row is checked the day it is added.
     TABLES
         .iter()
         .flat_map(|(name, text)| check_tests(name, text, &test_state, &stubs))
@@ -366,10 +380,17 @@ fn the_checker_reports_what_it_should() {
 
 #[test]
 fn the_state_lookup_reads_the_attributes_of_the_named_function() {
+    // A live test reads as `Some(false)` (not ignored); the lookup reading `Some(true)` for an ignored one is
+    // covered by the crafted-source test of the checker.
     assert_eq!(
-        test_state("compliance::freshest_crl_pointers_select_the_delta_crl"),
-        Some(true)
+        test_state("compliance::the_profile_lint_is_an_opt_in_input_to_validate"),
+        Some(false)
     );
+    assert_eq!(
+        test_state("certpath-fetch/http::a_get_carries_the_fields_of_rfc_9112_and_nothing_else"),
+        Some(false)
+    );
+    assert_eq!(test_state("certpath-fetch/no_such_file::a"), None);
     assert_eq!(
         test_state("compliance::oids_at_the_appendix_b_limits_are_handled"),
         Some(false)
@@ -382,4 +403,21 @@ fn the_state_lookup_reads_the_attributes_of_the_named_function() {
     );
     // A helper that is not a test is not found.
     assert_eq!(test_state("compliance::validate_one"), None);
+}
+
+#[test]
+fn the_state_lookup_sees_an_ignored_test_and_a_live_one() {
+    let src = "#[test]
+#[ignore = \"not implemented: x\"]
+fn stub() {}
+
+#[test]
+fn live() {}
+
+fn helper() {}
+";
+    assert_eq!(state_in_source(src, "stub"), Some(true));
+    assert_eq!(state_in_source(src, "live"), Some(false));
+    assert_eq!(state_in_source(src, "helper"), None);
+    assert_eq!(state_in_source(src, "absent"), None);
 }

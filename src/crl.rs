@@ -12,7 +12,9 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use x509kit::crl::{self, CertificateList, CrlEntryExtension, CrlExtension, CrlReason};
-use x509kit::extvals::{DistributionPoint, DistributionPointName, KeyUsageBit};
+use x509kit::extvals::{
+    CrlDistributionPoints, DistributionPoint, DistributionPointName, KeyUsageBit,
+};
 use x509kit::{Decoded, Extension, GeneralName, GeneralNames, Name, Policy, Rdn, oids};
 
 use crate::anchor::TrustAnchor;
@@ -240,15 +242,17 @@ impl RevocationStatus for CrlChecker<'_> {
 }
 
 /// A CRL read once and checked for the things 5.2 and 5.3 say make it unusable.
-struct Prepared<'a> {
-    crl: CertificateList<'a>,
-    idp: Option<x509kit::crl::IssuingDistributionPoint<'a>>,
+pub(crate) struct Prepared<'a> {
+    pub(crate) crl: CertificateList<'a>,
+    pub(crate) idp: Option<x509kit::crl::IssuingDistributionPoint<'a>>,
     idp_raw: Option<&'a [u8]>,
     aki_raw: Option<&'a [u8]>,
-    number: Option<&'a [u8]>,
+    pub(crate) number: Option<&'a [u8]>,
     delta_base: Option<&'a [u8]>,
-    has_freshest: bool,
-    has_remove_from_crl: bool,
+    pub(crate) has_freshest: bool,
+    /// The decoded `freshestCRL` extension (RFC 5280 5.2.6), when the CRL has one.
+    pub(crate) freshest: Option<CrlDistributionPoints<'a>>,
+    pub(crate) has_remove_from_crl: bool,
     has_certificate_issuer: bool,
 }
 
@@ -256,7 +260,7 @@ impl<'a> Prepared<'a> {
     /// Read `der`. `None` when the CRL cannot be used for any certificate: it does not read, a recognised extension
     /// does not decode, an extension x509kit could not parse is present, or an extension (CRL or entry) that is
     /// critical is not one this module processes (RFC 5280 5.2 paragraph 1, 5.3 paragraph 1).
-    fn read(der: &'a [u8], policy: &Policy) -> Option<Self> {
+    pub(crate) fn read(der: &'a [u8], policy: &Policy) -> Option<Self> {
         let crl = crl::read_crl_with(der, policy).ok()?;
         let mut p = Prepared {
             crl,
@@ -266,6 +270,7 @@ impl<'a> Prepared<'a> {
             number: None,
             delta_base: None,
             has_freshest: false,
+            freshest: None,
             has_remove_from_crl: false,
             has_certificate_issuer: false,
         };
@@ -281,7 +286,10 @@ impl<'a> Prepared<'a> {
                     p.idp_raw = Some(ext.value);
                 }
                 CrlExtension::AuthorityKeyIdentifier(_) => p.aki_raw = Some(ext.value),
-                CrlExtension::FreshestCrl(_) => p.has_freshest = true,
+                CrlExtension::FreshestCrl(f) => {
+                    p.has_freshest = true;
+                    p.freshest = Some(f);
+                }
                 CrlExtension::IssuerAltName(_) | CrlExtension::AuthorityInfoAccess(_) => {}
                 _ if ext.critical => return None,
                 _ => {}
@@ -312,28 +320,28 @@ impl<'a> Prepared<'a> {
         Some(p)
     }
 
-    const fn is_delta(&self) -> bool {
+    pub(crate) const fn is_delta(&self) -> bool {
         self.delta_base.is_some()
     }
 
-    fn indirect(&self) -> bool {
+    pub(crate) fn indirect(&self) -> bool {
         self.idp.is_some_and(|i| i.indirect_crl)
     }
 
     /// `thisUpdate <= time <= nextUpdate`; a CRL with no `nextUpdate` is never current (RFC 5280 5.1.2.5 paragraph 2
     /// leaves that unspecified, so it is not used).
-    fn current_at(&self, time: i64) -> bool {
+    pub(crate) fn current_at(&self, time: i64) -> bool {
         self.crl.tbs.this_update.unix <= time
             && self.crl.tbs.next_update.is_some_and(|n| time <= n.unix)
     }
 
     /// `thisUpdate` is not after the time.
-    fn started(&self, time: i64) -> bool {
+    pub(crate) fn started(&self, time: i64) -> bool {
         self.crl.tbs.this_update.unix <= time
     }
 }
 
-fn cmp_number(a: &[u8], b: &[u8]) -> Ordering {
+pub(crate) fn cmp_number(a: &[u8], b: &[u8]) -> Ordering {
     a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
 
@@ -372,13 +380,44 @@ fn names_include_dn(set: &GeneralNames<'_>, dn: Name<'_>) -> bool {
 }
 
 /// The facts about the certificate being checked, decoded once.
-struct Subject<'c> {
-    issuer: Name<'c>,
+pub(crate) struct Subject<'c> {
+    pub(crate) issuer: Name<'c>,
     serial: &'c [u8],
     is_ca: bool,
-    dps: Option<Vec<DistributionPoint<'c>>>,
+    pub(crate) dps: Option<Vec<DistributionPoint<'c>>>,
     issuer_alt: Option<GeneralNames<'c>>,
-    has_freshest: bool,
+    pub(crate) has_freshest: bool,
+}
+
+impl<'c> Subject<'c> {
+    /// The facts about `cert` that 6.3.3 looks at, or `None` when one cannot be read.
+    pub(crate) fn read(cert: &CertView<'c>, policy: &Policy) -> Option<Self> {
+        let full = x509kit::read_with(cert.der(), policy).ok()?;
+        let is_ca = match cert.decoded(oids::BASIC_CONSTRAINTS).ok()? {
+            None => false,
+            Some((_, Decoded::BasicConstraints(bc))) => bc.ca,
+            Some(_) => return None,
+        };
+        let dps = match cert.decoded(oids::CRL_DISTRIBUTION_POINTS).ok()? {
+            None => None,
+            Some((_, Decoded::CrlDistributionPoints(d))) => Some(d.iter().collect()),
+            Some(_) => return None,
+        };
+        let issuer_alt = match cert.decoded(oids::ISSUER_ALT_NAME).ok()? {
+            None => None,
+            Some((_, Decoded::IssuerAltName(n))) => Some(n),
+            Some(_) => return None,
+        };
+        let has_freshest = cert.extension(oids::FRESHEST_CRL).ok()?.is_some();
+        Some(Self {
+            issuer: cert.issuer(),
+            serial: full.tbs.serial_number,
+            is_ca,
+            dps,
+            issuer_alt,
+            has_freshest,
+        })
+    }
 }
 
 /// The checking of one certificate: the state variables of RFC 5280 6.3.2.
@@ -429,32 +468,7 @@ impl<'r, 'a, 'c> Run<'r, 'a, 'c> {
     }
 
     fn subject(&self) -> Option<Subject<'c>> {
-        let cert = self.cert;
-        let full = x509kit::read_with(cert.der(), &self.checker.inputs.read_policy).ok()?;
-        let is_ca = match cert.decoded(oids::BASIC_CONSTRAINTS).ok()? {
-            None => false,
-            Some((_, Decoded::BasicConstraints(bc))) => bc.ca,
-            Some(_) => return None,
-        };
-        let dps = match cert.decoded(oids::CRL_DISTRIBUTION_POINTS).ok()? {
-            None => None,
-            Some((_, Decoded::CrlDistributionPoints(d))) => Some(d.iter().collect()),
-            Some(_) => return None,
-        };
-        let issuer_alt = match cert.decoded(oids::ISSUER_ALT_NAME).ok()? {
-            None => None,
-            Some((_, Decoded::IssuerAltName(n))) => Some(n),
-            Some(_) => return None,
-        };
-        let has_freshest = cert.extension(oids::FRESHEST_CRL).ok()?.is_some();
-        Some(Subject {
-            issuer: cert.issuer(),
-            serial: full.tbs.serial_number,
-            is_ca,
-            dps,
-            issuer_alt,
-            has_freshest,
-        })
+        Subject::read(self.cert, &self.checker.inputs.read_policy)
     }
 
     /// RFC 5280 6.3.3.
@@ -514,34 +528,8 @@ impl<'r, 'a, 'c> Run<'r, 'a, 'c> {
             return None;
         }
         // (b) issuer and scope.
-        let crl_issuer = p.crl.tbs.issuer;
-        match dp.and_then(|d| d.crl_issuer.as_ref()) {
-            Some(names) => {
-                if !names_include_dn(names, crl_issuer) || !p.indirect() {
-                    return None;
-                }
-            }
-            None => {
-                if !names::dn_matches(crl_issuer, subject.issuer).unwrap_or(false) {
-                    return None;
-                }
-            }
-        }
-        if let Some(idp) = &p.idp {
-            if idp.only_contains_attribute_certs {
-                return None;
-            }
-            if idp.only_contains_user_certs && subject.is_ca {
-                return None;
-            }
-            if idp.only_contains_ca_certs && !subject.is_ca {
-                return None;
-            }
-            if let Some(idp_name) = &idp.distribution_point {
-                if !idp_name_matches(idp_name, dp, subject, crl_issuer) {
-                    return None;
-                }
-            }
+        if !in_scope(p, subject, dp) {
+            return None;
         }
         // (d) interim_reasons_mask, (e).
         let idp_reasons = p
@@ -624,18 +612,7 @@ impl<'r, 'a, 'c> Run<'r, 'a, 'c> {
             let (Some(c), Some(p)) = (self.prepared[k].as_ref(), self.prepared[d].as_ref()) else {
                 continue;
             };
-            let (Some(base), Some(delta_number), Some(complete_number)) =
-                (p.delta_base, p.number, c.number)
-            else {
-                continue;
-            };
-            if !names::dn_matches(p.crl.tbs.issuer, c.crl.tbs.issuer).unwrap_or(false)
-                || p.idp_raw != c.idp_raw
-                || p.aki_raw != c.aki_raw
-                || cmp_number(complete_number, base) == Ordering::Less
-                || cmp_number(complete_number, delta_number) != Ordering::Less
-                || !p.current_at(time)
-            {
+            if !delta_matches(c, p) || !p.current_at(time) {
                 continue;
             }
             if let Some(b) = best {
@@ -766,6 +743,62 @@ impl<'r, 'a, 'c> Run<'r, 'a, 'c> {
         };
         self.checker.verifier.verify(&request) == Verdict::Accepted
     }
+}
+
+/// RFC 5280 6.3.3 (b): the issuer and the scope of the complete CRL `p` for the certificate `subject` under the
+/// distribution point `dp` (`None` is the assumed distribution point of paragraph 35). Shared with the selection of
+/// CRLs from a pool ([`crate::crl_select`]).
+pub(crate) fn in_scope(
+    p: &Prepared<'_>,
+    subject: &Subject<'_>,
+    dp: Option<&DistributionPoint<'_>>,
+) -> bool {
+    let crl_issuer = p.crl.tbs.issuer;
+    match dp.and_then(|d| d.crl_issuer.as_ref()) {
+        Some(names) => {
+            if !names_include_dn(names, crl_issuer) || !p.indirect() {
+                return false;
+            }
+        }
+        None => {
+            if !names::dn_matches(crl_issuer, subject.issuer).unwrap_or(false) {
+                return false;
+            }
+        }
+    }
+    if let Some(idp) = &p.idp {
+        if idp.only_contains_attribute_certs {
+            return false;
+        }
+        if idp.only_contains_user_certs && subject.is_ca {
+            return false;
+        }
+        if idp.only_contains_ca_certs && !subject.is_ca {
+            return false;
+        }
+        if let Some(idp_name) = &idp.distribution_point {
+            if !idp_name_matches(idp_name, dp, subject, crl_issuer) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// RFC 5280 5.2.4 paragraph 7 (a) to (d) and 6.3.3 (c): the delta CRL `d` may be combined with the complete CRL
+/// `c` (same issuer, same IDP, same authority key identifier, the complete CRL number at least the delta's
+/// `BaseCRLNumber` and below the delta's own number). Currency and signatures are not looked at.
+pub(crate) fn delta_matches(c: &Prepared<'_>, d: &Prepared<'_>) -> bool {
+    let (Some(base), Some(delta_number), Some(complete_number)) =
+        (d.delta_base, d.number, c.number)
+    else {
+        return false;
+    };
+    names::dn_matches(d.crl.tbs.issuer, c.crl.tbs.issuer).unwrap_or(false)
+        && d.idp_raw == c.idp_raw
+        && d.aki_raw == c.aki_raw
+        && cmp_number(complete_number, base) != Ordering::Less
+        && cmp_number(complete_number, delta_number) == Ordering::Less
 }
 
 /// What one CRL contributed.

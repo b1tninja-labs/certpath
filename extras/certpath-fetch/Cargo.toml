@@ -1,0 +1,40 @@
+[package]
+name = "certpath-fetch"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The network half of certpath's revocation checking: a minimal first-party HTTP/1.1 client, CRL and OCSP fetching with hard limits and SSRF-safe defaults, and the status lookup built from what it fetched. A separate package so the certpath core crate stays free of I/O."
+license = "Apache-2.0"
+publish = false
+
+# First-party sibling path dependencies only, no crates.io dependency of any kind. The sibling checkouts sit beside
+# the certpath repository: this package is at certpath/extras/certpath-fetch, so x509kit, berkit and tlskit are
+# `../../../x509kit`, `../../../berkit/crates/berkit` and `../../../tlskit`. `[workspace]` below detaches the package
+# from any workspace above it, so the certpath core crate's builds never resolve it.
+#
+# `https` is the one feature: HTTPS through tlskit's `tls::Client`, driven over the same `TcpStream` by tlskit-io's
+# blocking driver (`tlskit-io` is a member of the tlskit workspace and has no third-party dependency either).
+[dependencies]
+berkit = { path = "../../../berkit/crates/berkit" }
+certpath = { path = "../.." }
+x509kit = { path = "../../../x509kit" }
+tlskit = { path = "../../../tlskit", optional = true }
+tlskit-io = { path = "../../../tlskit/tlskit-io", optional = true }
+
+# The tests check real signatures and digests through the tlskit adapter of this repository (certpath-tlskit).
+[dev-dependencies]
+certpath-tlskit = { path = "../certpath-tlskit" }
+
+[features]
+default = []
+https = ["dep:tlskit", "dep:tlskit-io"]
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

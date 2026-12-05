@@ -21,6 +21,7 @@ pub mod basic;
 pub mod chain;
 pub mod critical;
 pub mod crl;
+pub mod crl_select;
 pub mod hostname;
 pub mod inputs;
 pub mod name_constraints;

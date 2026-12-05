@@ -6,9 +6,9 @@ excluded, only prioritised. The three tables here say, statement by statement, w
 
 | File | Rows | ok | partial | open | na | deviation |
 |---|---|---|---|---|---|---|
-| rfc5280.tsv | 342 | 203 | 16 | 0 | 123 | 0 |
+| rfc5280.tsv | 344 | 207 | 16 | 0 | 121 | 0 |
 | rfc9525.tsv | 34 | 18 | 0 | 0 | 16 | 0 |
-| rfc6960.tsv | 35 | 23 | 2 | 0 | 10 | 0 |
+| rfc6960.tsv | 46 | 33 | 3 | 0 | 10 | 0 |
 
 ## What is in them
 
@@ -21,8 +21,10 @@ excluded, only prioritised. The three tables here say, statement by statement, w
 - `rfc9525.tsv`: RFC 9525 section 2 to section 7, the service identity statements. The ones addressed to protocol
   specification authors and service providers are `na`.
 - `rfc6960.tsv`: RFC 6960 where certpath claims it: the response a relying party receives (sections 2.2, 3.2, 4.2, 4.3,
-  4.4.8 and B.2). The responder's and the requestor's statements are `na`: certpath builds no request and signs no response.
-  RFC 8954 and RFC 9654 (the nonce) are not tabulated; the OCSP rows of `ROADMAP.md` M4 record that reading.
+  4.4.8 and B.2), and since the fetching package `extras/certpath-fetch` the request and its transport (appendix A.1 and A.2,
+  with the rows of RFC 9919 3.1.1 and 6 and RFC 9654 2.1 paragraph 2 that bind the same client). The responder's statements are
+  `na`, and so is the signed request: certpath signs no response and the fetching package builds unsigned requests only.
+  RFC 8954 and the rest of RFC 9654 (the nonce) are not tabulated; the OCSP rows of `ROADMAP.md` M4 record that reading.
 - Document status was read with `rfc_info` on 2026-12-05: RFC 5280 current, updated by RFC 10007, 6818, 8398 (obsolete),
   8399 (obsolete), 9549, 9598, 9608, 9618, 9925; RFC 9549 obsoletes 8399; RFC 9598 obsoletes 8398; RFC 6960 current, updated
   by RFC 8954 and 9654; RFC 9525 current (obsoletes RFC 6125); RFC 5937 informational, current.
@@ -84,7 +86,7 @@ Effort guesses: S under a day, M a few days, L a week or more. The open rows are
 | B6 | **Built 2026-12-05.** RFC 5914 `TrustAnchorInfo`, `TrustAnchorChoice`, `TrustAnchorList` and `CertPathControls` (`src/trust_anchor_info.rs`); seven RFC 5914 rows are tabulated and `ok`, and RFC5937§2¶2 is `ok` | RFC5937§2¶2, RFC 5914 (7 rows) | M |
 | B2 | **Done 2026-12-05.** IDNA2008: U-label to A-label conversion and A-label validity for references and domainComponent values (RFC 9549 2.3, 2.4; RFC 9525 6.3 paragraph 3, was D9); the D9 deviation row is `ok` | RFC9525§6.3¶3, RFC5280§7.1¶7, 7.2¶13 | L |
 | B1 | RFC 4518 preparation of TeletexString, BMPString and UniversalString (T.61 and UCS transcodings). **Built 2026-12-05** for BMPString and UniversalString and for TeletexString as the opt-in Latin-1 reading (`TeletexMapping::Latin1`); the T.61 repertoire is not built (not in the corpus) | RFC5280§4.1.2.6¶7 done, §7.1¶1b `partial` | L |
-| B4 | CRL fetching, cache update and freshestCRL-driven delta selection (6.3.3 (a)) in a member crate with I/O | RFC5280§6.3.3¶3, ¶5 | L |
+| B4 | CRL fetching, cache update and freshestCRL-driven delta selection (6.3.3 (a)) in a member crate with I/O. **Built 2026-12-05**: `certpath::crl_select` in the core (no I/O) and the extras package `extras/certpath-fetch` (HTTP/1.1 client, CRL and OCSP fetching, `fetch_and_check`; `docs/notes/fetch.md`); `ldap` and `ftp` URIs are not fetched, so RFC5280§4.2.1.13¶5 is `partial` | RFC5280§6.3.3¶3, ¶5 (now ok), ¶6, ¶7 (new rows), §4.2.1.13¶5 (`partial`) | L |
 
 Not tabulated as a row, because the text is not a statement of this specification but is a gap against the owner goal:
 

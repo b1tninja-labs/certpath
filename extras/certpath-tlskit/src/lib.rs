@@ -78,6 +78,8 @@ impl SignatureVerifier for TlskitVerifier {
         };
         let policy = sigverify::Policy {
             allow_legacy: self.allow_legacy,
+            // The other fields (the RSA DigestInfo policy) keep tlskit's strict default.
+            ..sigverify::Policy::default()
         };
         match sigverify::verify_with_policy(
             scheme,

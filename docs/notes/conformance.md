@@ -24,8 +24,9 @@ None of these is in the repository. Facts below were checked on 2026-12-04 unles
   empirically: the harness expects acceptance and fails if that changes). Result: 47 cases pass with an accept-all
   verifier in the core crate (4.1.2 to 4.1.6, which depend on signatures, and the five unverified 4.5 cases are not run), 49 with real signatures in
   `extras/certpath-tlskit` (RSA 1024, SHA-1, through the adapter's legacy switch). Sections 4.4 and 4.14 and 4.15
-  (CRLs) and 4.13 (name constraints) are not run by this row: revocation data is not parsed here and name constraint
-  processing is not built; 4.8 to 4.12 (policy) are run by the next bullet. The row `conformance::pkits_non_revocation_cases` is `[ok]` for that
+  (CRLs) are not run by this row: revocation data is not parsed here. 4.8 to 4.12 (policy) are run by the policy bullet below. Section 4.13 (name
+  constraints, 38 cases, `tests/data/pkits_nc_cases.tsv`) runs in `nameconstraints::pkits_4_13_name_constraints` (a separate list so the
+  47-case count above stays put) and all 38 agree with PKITS under an accept-all verifier (2026-12-04, corpus from `pkix`'s cache). The row `conformance::pkits_non_revocation_cases` is `[ok]` for that
   subset; without the corpus the test prints that it skipped and passes, which is why `CERTPATH_PKITS_REQUIRED=1` exists.
 - **PKITS 4.8 to 4.12, policy (M7, 2026-12-04):** `tests/data/pkits_policy_cases.tsv` holds the 86 cases of those sections
   with the expected result, the certificate stems, the indicators (`explicit`, `mapping_inhibit`, `inhibit_any`) and the
@@ -72,3 +73,23 @@ so a verifier must accept SHA-1 for this vector.
 ## Corpus terms
 
 D10 in `ROADMAP.md`.
+
+## PKITS revocation cases (sections 4.4, 4.14, 4.15)
+
+`tests/data/pkits_crl_cases.tsv` holds 66 cases (21 of 4.4, 35 of 4.14, 10 of 4.15) with the certificate stems and the CRL
+stems, extracted by a throwaway script (outside the tree) from pkix's `tests/pkits_cases.py`. **Second-hand, like
+`pkits_cases.tsv`:** PKITS.pdf was not read here, so the expected results (and which listed certificates are path
+members) are pkix's record, not a reading of the document. The pkix record lists the certificates of CRL issuers
+(`indirectCRL CA1`, `... cRLIssuer`, `Separate ... CRL Signing Cert`) among the path; the harness
+(`tests/support/pkits.rs::run_crl_case`) takes the path to be the chain from the target back by issuer and subject names and
+hands every other listed certificate to `CrlChecker` as a CRL issuer (with the path from the anchor to it). The data is the
+same corpus as `pkits_cases.tsv` (`CERTPATH_PKITS_DIR`; public domain per the CSRC page, D10); nothing from it is committed
+except the case table.
+
+`conformance::pkits_revocation_cases_via_caller_status` runs all 66 with an accept-everything verifier (the case that
+needed signatures, 4.4.4, is a CRL whose signature BIT STRING has an unused bit, refused structurally);
+`extras/certpath-tlskit/tests/pkits_revocation.rs` runs the same 66 with real RSA signatures through `tlskit`. Both pass:
+all 66 match the recorded result. 4.4.21 (CRL signing certificate revoked by the root's CRL) needs the nested check of
+the CRL issuer's path. The PKITS cases of sections 4.5 and 4.7 that involve CRLs (self-issued CRL signing keys, key usage
+of the CRL issuer) are not run: their recorded paths are the open question of `PATH_UNVERIFIED` (D13).
+

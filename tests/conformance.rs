@@ -52,11 +52,38 @@ fn rfc5280_appendix_c_minimal_path_validates() {
     unimplemented!("ROADMAP row, see `ROADMAP.md`");
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md`.
+/// Revocation cases of sections 4.4, 4.14 and 4.15 (66 of them) through `CrlChecker`, with an accept-everything
+/// verifier; `extras/certpath-tlskit` runs the same 66 with real signatures.
 #[test]
-#[ignore = "not implemented: pkits revocation cases via caller status"]
 fn pkits_revocation_cases_via_caller_status() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    let Some(dir) = pkits::corpus() else { return };
+    let tsv = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/pkits_crl_cases.tsv"
+    );
+    let cases = pkits::crl_cases(std::path::Path::new(tsv));
+    assert_eq!(cases.len(), 66);
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let got = pkits::run_crl_case(&dir, case, &AcceptAll);
+        eprintln!("{} {} -> {:?}", case.id, case.title, got);
+        if got.is_ok() != case.expect_valid {
+            wrong.push(format!(
+                "{} {}: expected valid={} got {:?}",
+                case.id, case.title, case.expect_valid, got
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} PKITS revocation cases differ:
+{}",
+        wrong.len(),
+        wrong.join(
+            "
+"
+        )
+    );
 }
 
 /// Stub for the open row that names this test in `ROADMAP.md`.

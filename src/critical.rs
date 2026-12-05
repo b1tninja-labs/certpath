@@ -3,9 +3,10 @@
 //! The recognised set is declared once, in [`classify`]. A critical extension outside it fails the path; a
 //! recognised extension whose value does not decode fails the path whatever its criticality; an extension x509kit
 //! could not parse fails the path because its criticality is unknown. The extensions whose processing is **not
-//! built** (name constraints in an intermediate) fail the path whether critical or not: accepting them unprocessed
-//! would make the checks they carry silently absent. The policy extensions (certificate policies, policy mappings,
-//! policy constraints, inhibit anyPolicy) are processed by [`crate::policy`] and decoded here as well.
+//! built** fail the path whether critical or not: accepting them unprocessed would make the checks they carry
+//! silently absent. None is outstanding: name constraints are processed by [`crate::name_constraints`] and the policy
+//! extensions (certificate policies, policy mappings, policy constraints, inhibit anyPolicy) by [`crate::policy`]; both
+//! are decoded here as well.
 
 use crate::reader::CertView;
 use crate::result::Reason;
@@ -33,7 +34,7 @@ pub enum Class {
 
 /// The recognised set, in one place.
 #[must_use]
-pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, position: Position) -> Class {
+pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, _position: Position) -> Class {
     let is = |arcs: &[u64]| oids::is(oid, arcs);
     if is(oids::BASIC_CONSTRAINTS)
         || is(oids::KEY_USAGE)
@@ -44,11 +45,11 @@ pub fn classify(oid: &x509kit::ObjectIdentifier<'_>, position: Position) -> Clas
         || is(oids::POLICY_CONSTRAINTS)
         || is(oids::INHIBIT_ANY_POLICY)
     {
+        // The policy extensions are processed by `policy` (RFC 9618), whose steps read them; they must decode here too.
         Class::Processed
-    } else if is(oids::NAME_CONSTRAINTS) && position == Position::Intermediate {
-        Class::NotBuilt
     } else if is(oids::NAME_CONSTRAINTS) {
-        // A target's name constraints constrain nothing: step (g) runs for certificates 1 to n-1 only.
+        // Processed by `name_constraints` in an intermediate (6.1.4 (g)); a target's constrain nothing (step (g)
+        // runs for certificates 1 to n-1 only), but must still decode.
         Class::Processed
     } else {
         Class::Unrecognised

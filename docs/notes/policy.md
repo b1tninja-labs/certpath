@@ -93,10 +93,10 @@ PKITS policy sections and the OpenSSL chains (below) are the evidence on the beh
 
 ## Dependency note
 
-The decoders for policyMappings, policyConstraints and inhibitAnyPolicy are in x509kit's branch `ext` (commit edf620a,
-"M4 extensions"), not yet in x509kit's `main` (e23b2a8) at the time of writing; certpath's `Cargo.toml` still names `../x509kit`
-and builds against `ext`. The branch must be merged into x509kit before this branch merges, or certpath does not
-compile.
+The decoders for policyMappings, policyConstraints and inhibitAnyPolicy and the typed qualifiers are x509kit's (branch `ext`,
+commit edf620a, "M4 extensions", merged into x509kit's `main` before this branch merged `main`: at cd2f21f). certpath's
+`Cargo.toml` is unchanged (`../x509kit`). Before that merge the policy work was built and mutation-checked against the `ext`
+branch in a sibling layout of its own.
 
 ## Open
 

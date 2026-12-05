@@ -11,10 +11,11 @@ use crate::basic;
 use crate::chain;
 use crate::critical::{self, Position};
 use crate::inputs::Inputs;
+use crate::name_constraints::NameConstraintState;
 use crate::names::{self, NameError};
 use crate::policy::{PolicyFailure, PolicyOutput, PolicyState};
 use crate::reader::CertView;
-use crate::revocation::{RevocationStatus, Status};
+use crate::revocation::{self, RevocationStatus, Status};
 use crate::sig::{self, SignatureRequest, SignatureVerifier, Verdict, WorkingKey};
 use crate::usage;
 use crate::validity::{self, Outside};
@@ -36,6 +37,8 @@ pub enum Step {
     Revocation,
     /// 6.1.3 (a) (4): the issuer name.
     IssuerName,
+    /// 6.1.3 (b) and (c), and 6.1.4 (g): name constraints.
+    NameConstraints,
     /// 6.1.4 (k): basic constraints.
     BasicConstraints,
     /// 6.1.4 (l) and (m): the path length.
@@ -96,7 +99,7 @@ pub enum Reason {
     UndecodableExtension,
     /// A critical extension is not recognised.
     UnrecognisedCriticalExtension,
-    /// An extension whose processing is not built (name constraints in an intermediate).
+    /// An extension whose processing is not built (none at present).
     UnsupportedExtension,
     /// `explicit_policy` is zero and the `valid_policy_graph` is NULL (6.1.3 (f)), or it is zero and the
     /// `user_constrained_policy_set` is empty (the outcome paragraph of RFC 9618 5.5).
@@ -109,6 +112,22 @@ pub enum Reason {
     PolicyGraphTooLarge,
     /// The policy steps were called out of order (not producible through [`validate`]).
     PolicyStepOrder,
+    /// A name is not within any permitted subtree of its type (6.1.3 (b)).
+    NameNotPermitted,
+    /// A name is within an excluded subtree (6.1.3 (c)).
+    NameExcluded,
+    /// A constraint, or a constrained name form, that this crate does not process: an `otherName`, `x400Address`,
+    /// `ediPartyName` or `registeredID` constraint when such a name appears, a constraint whose syntax the matching
+    /// rules do not define, or a name with text outside the supported subset.
+    NameConstraintUnsupported,
+    /// A critical or non-critical name constraint with a nonzero `minimum` or a `maximum` for a name form that
+    /// appears (RFC 5280 4.2.1.10): not processed, so rejected.
+    NameConstraintBaseDistance,
+    /// A name or a constraint that cannot be interpreted: an empty label, a URI without a host name that is a fully
+    /// qualified domain name, a mailbox without a host, an `iPAddress` mask that is not a prefix.
+    NameMalformed,
+    /// The name constraint state grew past [`crate::name_constraints::MAX_SUBTREES`] subtrees of one type.
+    NameConstraintLimit,
     /// The target does not permit the caller's purpose.
     PurposeNotPermitted,
 }
@@ -191,6 +210,8 @@ pub fn validate<'a>(
     let mut key = WorkingKey::from_spki(anchor.key);
     let mut issuer_name = anchor.name;
     let mut max_path_length = n;
+    // 6.1.2 (b), (c): no restriction until a certificate imposes one.
+    let mut subtrees = NameConstraintState::new();
     for (i, der) in path.iter().enumerate() {
         let last = i + 1 == n;
         let cert = CertView::read(der, &inputs.read_policy)
@@ -208,11 +229,13 @@ pub fn validate<'a>(
                 },
             )
         })?;
-        // 6.1.3 (a) (3)
-        match revocation.status(i, &cert, inputs.time) {
-            Status::NotRevoked => {}
-            Status::Revoked => return Err(err(Step::Revocation, i, Reason::Revoked)),
-            _ => return Err(err(Step::Revocation, i, Reason::RevocationUnknown)),
+        // 6.1.3 (a) (3), skipped by RFC 9608 4 for a certificate with noRevAvail or ocsp-nocheck.
+        if !revocation::skips_status_check(&cert) {
+            match revocation.status(i, &cert, inputs.time) {
+                Status::NotRevoked => {}
+                Status::Revoked => return Err(err(Step::Revocation, i, Reason::Revoked)),
+                _ => return Err(err(Step::Revocation, i, Reason::RevocationUnknown)),
+            }
         }
         // 6.1.3 (a) (4)
         if !chain::issuer_is_working_name(cert.issuer(), issuer_name)
@@ -220,14 +243,19 @@ pub fn validate<'a>(
         {
             return Err(err(Step::IssuerName, i, Reason::IssuerMismatch));
         }
-        // 6.1.3 (b), (c): name constraints are not built; their extension is refused by the extension step below.
-        // 6.1.3 (d) to (f), and for certificates before the target 6.1.4 (a), (b), (h), (i), (j).
+        // 6.1.3 (b), (c): skipped for a self-issued certificate unless it is the last in the path.
         let self_issued = if last {
             false
         } else {
             names::self_issued(cert.subject(), cert.issuer())
                 .map_err(|e| err(Step::PathLength, i, name_reason(e)))?
         };
+        if !self_issued {
+            subtrees
+                .check(&cert)
+                .map_err(|r| err(Step::NameConstraints, i, r))?;
+        }
+        // 6.1.3 (d) to (f), and for certificates before the target 6.1.4 (a), (b), (h), (i), (j).
         policy
             .process(&cert, self_issued)
             .map_err(|PolicyFailure { step, reason }| err(step, i, reason))?;
@@ -240,6 +268,10 @@ pub fn validate<'a>(
             // 6.1.4 (c) to (f).
             issuer_name = cert.subject();
             key = key.handoff(cert.spki());
+            // 6.1.4 (g): applies to a self-issued certificate too.
+            subtrees
+                .apply(&cert)
+                .map_err(|r| err(Step::NameConstraints, i, r))?;
             // 6.1.4 (k), (l), (m), (n), (o).
             let constraint =
                 basic::intermediate_must_assert_ca(&cert, inputs.accept_v1_v2_intermediates)

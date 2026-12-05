@@ -73,6 +73,53 @@ source restored after each. A mutant counts as killed when a named test fails. T
 
 All 40 are killed. A first run showed mutant 12 (the RDN attribute count check) was killed by nothing but the matrix check, so `names::dn_matches_by_rdn_count_order_and_attributes` gained the reverse-direction case; mutant 36 had a pattern the formatter had moved and was re-run. The PKITS test was checked on its own, with the corpus present, against five of these mutants (the CA check, the path length check, case folding, the `notAfter` comparison and the critical extension check): each fails it. The adapter (`extras/certpath-tlskit/src/lib.rs`) was checked with four mutants (a rejection answered as accepted, the P-256 scheme swapped for the P-384 one, TLS 1.3 rules, an unsupported key type answered as rejected): each fails a test in `tests/real.rs`.
 
+## Name constraint mutants (`nc`, 2026-12-04)
+
+One mutant at a time, applied to `src/name_constraints.rs`, `src/result.rs` or `src/critical.rs`, run with
+`cargo test --test nameconstraints [--test names|critical]` under its own `CARGO_TARGET_DIR` (120 s cap), the PKITS
+corpus set. The machine was heavily loaded by other agents, so a first full list of 54 was cut to the set below; the
+others were written but not run. Killed means at least one test failed.
+| # | Mutant | Killed by (first three) |
+|---|---|---|
+| 0 | dns label boundary dropped | `dns_name_subtree_by_labels`, `pkits_4_13_name_constraints` |
+| 1 | ends_with case sensitive | `dns_name_subtree_by_labels`, `uri_constraints_apply_to_the_host` |
+| 2 | intersection replaced by new set | `permitted_subtrees_intersect` |
+| 3 | intersection keeps only old side | `permitted_subtrees_intersect`, `validate_applies_constraints_to_later_certificates_only` |
+| 4 | intersection keeps only new side | `permitted_subtrees_intersect` |
+| 5 | intersection duplicates equal subtrees | `permitted_subtrees_intersect` |
+| 6 | excluded replaced not unioned | `excluded_subtrees_union`, `pkits_4_13_name_constraints`, `state_size_is_bounded` |
+| 7 | excluded pass skipped | `directory_name_constrains_subject_and_san`, `dns_name_subtree_by_labels`, `email_address_attribute_is_constrained_without_san` |
+| 8 | permitted pass skipped | `directory_name_constrains_subject_and_san`, `dns_name_subtree_by_labels`, `email_address_attribute_is_constrained_without_san` |
+| 9 | empty permitted set accepts | `directory_name_constrains_subject_and_san`, `dns_name_subtree_by_labels`, `email_address_attribute_is_constrained_without_san` |
+| 10 | self-issued not skipped | `pkits_4_13_name_constraints`, `self_issued_certificates_are_skipped_except_the_target` |
+| 11 | self-issued skipped for the target | `pkits_4_13_name_constraints`, `self_issued_certificates_are_skipped_except_the_target` |
+| 12 | step (g) not applied | `openssl_name_constraint_chains_agree_with_the_oracle`, `pkits_4_13_name_constraints`, `self_issued_certificates_are_skipped_except_the_target` |
+| 14 | dn arguments swapped | `corrupted_paths_with_name_constraints_fail_closed_without_panicking`, `directory_name_constrains_subject_and_san`, `openssl_name_constraint_chains_agree_with_the_oracle` |
+| 16 | empty subject is checked | `directory_name_constrains_subject_and_san`, `pkits_4_13_name_constraints` |
+| 17 | san names not tested | `directory_name_constrains_subject_and_san`, `dns_name_subtree_by_labels`, `email_address_attribute_is_constrained_without_san` |
+| 18 | domain form matches the bare host | `dns_and_host_matchers_agree_with_a_label_reference_on_every_short_input`, `email_constraints_by_host_and_domain`, `openssl_name_constraint_chains_agree_with_the_oracle` |
+| 21 | legacy email attribute ignored | `email_address_attribute_is_constrained_without_san`, `pkits_4_13_name_constraints` |
+| 22 | uri digit last label accepted | `openssl_name_constraint_chains_agree_with_the_oracle`, `uri_constraints_apply_to_the_host`, `uri_host_is_extracted_for_constraints` |
+| 26 | ip mask holes accepted | `ip_address_equality_and_cidr_containment`, `ip_constraints_by_address_and_mask`, `ip_containment_agrees_with_a_bit_by_bit_reference` |
+| 28 | ip family unchecked | `ip_constraints_by_address_and_mask`, `ip_containment_agrees_with_a_bit_by_bit_reference` |
+| 29 | ip intersection prefix order | `permitted_subtrees_intersect` |
+| 30 | min max not flagged | `nonzero_minimum_or_present_maximum_is_rejected` |
+| 34 | unsupported forms not flagged | `unsupported_constrained_name_forms_are_rejected` |
+| 39 | limit off by one | `many_names_against_many_subtrees_finish`, `state_size_is_bounded` |
+| 41 | rfc822 local part case-insensitive | `rfc822_name_compares_local_exactly_and_host_by_ascii_case` |
+| 44 | dns empty constraint matches nothing | `dns_and_host_matchers_agree_with_a_label_reference_on_every_short_input`, `dns_name_compares_case_insensitively_by_label`, `dns_name_subtree_by_labels` |
+| 45 | dns leading dot accepted | `dns_and_host_matchers_agree_with_a_label_reference_on_every_short_input`, `dns_name_compares_case_insensitively_by_label`, `dns_name_subtree_by_labels` |
+| 47 | mailbox constraint accepted | `email_constraints_by_host_and_domain`, `initial_inputs_seed_the_state_and_an_empty_set_refuses_the_type`, `rfc822_name_compares_local_exactly_and_host_by_ascii_case` |
+| 49 | initial excluded ignored | `initial_inputs_seed_the_state_and_an_empty_set_refuses_the_type` |
+| 53 | critical: name constraints not built again | `corrupted_paths_with_name_constraints_fail_closed_without_panicking`, `openssl_name_constraint_chains_agree_with_the_oracle`, `pkits_4_13_name_constraints` |
+
+31 mutants run, **0 survived**. Not run, for want of machine time (the load from other agents made one mutant take 20 to 30
+minutes): 23 more that the scratch script held (matching `tests` for them exist; the mutants themselves are not kept in the
+repository), among them the unflagged x400, ediPartyName and registeredID forms, the batch limit, rfc822 host case, and the
+DNS name alphabet check. Whoever extends these tests should run them. Mutants 0 to 11 ran before the sweep tests of the last
+five test functions existed; those only add kills. The first table's mutant 24 (`nc position`) no longer applies:
+`classify` ignores the position since name constraints are processed in both.
+
 ## Policy rows (M7), 2026-12-04
 
 Built: `robustness::policy_graph_size_is_polynomial` (the RFC 9618 3.2 shape over 32 certificates stays at 2 nodes per depth,

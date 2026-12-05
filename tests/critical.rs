@@ -46,10 +46,11 @@ fn recognised_set_is_declared_once() {
             "{arcs:?}"
         );
     }
-    // Recognised but not built: refused (name constraints only matter in an intermediate).
+    // Every recognised extension is processed since M7; `Class::NotBuilt` is no longer produced.
+    // Name constraints are processed in an intermediate (6.1.4 (g)) and merely decoded in the target.
     assert_eq!(
         class_of(oids::NAME_CONSTRAINTS, Position::Intermediate),
-        Class::NotBuilt
+        Class::Processed
     );
     assert_eq!(
         class_of(oids::NAME_CONSTRAINTS, Position::Target),
@@ -187,17 +188,12 @@ fn recognised_non_critical_extensions_are_processed() {
         run(&[&bad], &anchor, T2027, &AcceptAll).unwrap_err().reason,
         Reason::UndecodableExtension
     );
-    // Extensions whose processing is not built are refused whether critical or not: a silent skip would drop the
-    // check they carry. (OpenSSL accepts this chain unless it is asked to check names; certpath fails closed until
-    // M6 is built.)
+    // Name constraints are processed since M6: a chain with a critical nameConstraints validates, see
+    // `tests/nameconstraints.rs`.
     let (root, int, leaf) = (fixture("root"), fixture("int-nc"), fixture("leaf-nc"));
     let a = anchor_of(&root);
     let path: [&[u8]; 2] = [&int, &leaf];
-    let e = run(&path, &a, T2027, &table_for(&root, &path)).unwrap_err();
-    assert_eq!(
-        (e.step, e.index, e.reason),
-        (Step::Extensions, 0, Reason::UnsupportedExtension)
-    );
+    assert!(run(&path, &a, T2027, &table_for(&root, &path)).is_ok());
     // The policy extensions are processed since M7: a critical policyConstraints with requireExplicitPolicy 0
     // requires a policy of the certificates below it, and the leaf carries none.
     let (int, leaf) = (fixture("int-pc"), fixture("leaf-pc"));

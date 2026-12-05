@@ -1,14 +1,14 @@
 //! A first-party Rust RFC 5280 section 6 certification path validator: no I/O, no third-party dependency, built on
 //! x509kit; the trust decision inputs (anchors, time, policy) are the caller's.
 //!
-//! Status: milestones M1 to M5 and M7 in part. [`validate`] runs the basic path checks of RFC 5280 6.1.3 (a) and 6.1.4
+//! Status: milestones M1 to M7. [`validate`] runs the basic path checks of RFC 5280 6.1.3 (a) and 6.1.4
 //! (k), (l), (m), (n), (o), 6.1.5 (f) over a path the caller supplies: signature (through the caller's
-//! [`SignatureVerifier`]), validity at the caller's time, revocation status (the caller's [`RevocationStatus`]),
+//! [`SignatureVerifier`]), validity at the caller's time, revocation status (the caller's [`RevocationStatus`], or [`CrlChecker`], which applies RFC 5280 6.3 to CRLs the caller supplies),
 //! issuer chaining by the RFC 5280 7.1 name match, basic constraints, path length, key usage and critical
-//! extensions. Policy processing (6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j), 6.1.5 (a), (b), (g)) is built as
-//! RFC 9618 amends it, see [`policy`]: the result carries the authority-constrained and user-constrained policy
-//! sets. Name constraints are **not built**: a path that carries a name constraint extension in an intermediate is
-//! refused, never silently accepted. `ROADMAP.md` is the authority on what is built.
+//! extensions. Name constraints (RFC 5280 4.2.1.10, 6.1.3 (b), (c), 6.1.4 (g)) are processed by
+//! [`name_constraints`]. Policy processing (6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j), 6.1.5 (a), (b), (g)) is
+//! built as RFC 9618 amends it, see [`policy`]: the result carries the authority-constrained and user-constrained
+//! policy sets. `ROADMAP.md` is the authority on what is built.
 //!
 
 #![no_std]
@@ -19,7 +19,9 @@ pub mod anchor;
 pub mod basic;
 pub mod chain;
 pub mod critical;
+pub mod crl;
 pub mod inputs;
+pub mod name_constraints;
 pub mod names;
 pub mod policy;
 pub mod reader;
@@ -30,10 +32,13 @@ pub mod usage;
 pub mod validity;
 
 pub use anchor::TrustAnchor;
+pub use crl::{Assessment, Cause, CrlChecker, CrlInput, CrlSet};
 pub use inputs::{Inputs, Purpose};
 pub use reader::{CertView, LookupError};
 pub use result::{Error, Output, Reason, Step, validate};
-pub use revocation::{AssumeNotRevoked, RevocationStatus, Status};
+pub use revocation::{
+    AssumeNotRevoked, MissingInfo, OcspRecord, OcspStatus, RevocationStatus, Status,
+};
 pub use sig::{SignatureRequest, SignatureVerifier, Verdict, WorkingKey};
 
 /// The name of this crate, as Cargo knows it.

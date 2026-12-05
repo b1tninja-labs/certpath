@@ -43,7 +43,8 @@ fn sha1_is_mapped_only_with_the_legacy_switch_and_nothing_unknown_ever_is() {
     assert!(scheme_for(SHA1_WITH_RSA, true));
     for legacy in [false, true] {
         assert!(!scheme_for(ED25519, legacy));
-        assert!(!scheme_for(ECDSA_WITH_SHA512, legacy));
+        // ecdsa-with-SHA512 is mapped (to ecdsa_secp521r1_sha512) since tlskit builds P-521, with or without the switch.
+        assert!(scheme_for(ECDSA_WITH_SHA512, legacy));
         assert!(!scheme_for(RSA_ENCRYPTION, legacy));
     }
 }

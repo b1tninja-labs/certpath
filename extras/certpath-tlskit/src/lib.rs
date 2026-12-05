@@ -7,9 +7,10 @@
 //!
 //! Mapped (RFC 4055 and RFC 5758 name the identifiers; the table below is the one x509kit's `oids` module holds):
 //! `sha256WithRSAEncryption`, `sha384WithRSAEncryption`, `sha512WithRSAEncryption` to `rsa_pkcs1_sha256/384/512`;
-//! `ecdsa-with-SHA256` and `ecdsa-with-SHA384` to `ecdsa_secp256r1_sha256` and `ecdsa_secp384r1_sha384`;
+//! `ecdsa-with-SHA256`, `ecdsa-with-SHA384` and `ecdsa-with-SHA512` to `ecdsa_secp256r1_sha256`, `ecdsa_secp384r1_sha384`
+//! and `ecdsa_secp521r1_sha512` (P-521 is built in tlskit since 2026-12-05);
 //! `sha1WithRSAEncryption` to `rsa_pkcs1_sha1` only when [`TlskitVerifier::allow_legacy`] is set. RSASSA-PSS (its
-//! parameters are not read here), Ed25519, Ed448, P-521, DSA, MD2 and MD5 are unsupported.
+//! parameters are not read here), Ed25519, Ed448, DSA, MD2 and MD5 are unsupported.
 //!
 //! The verification runs with `ProtocolVersion::Tls12` rules, the permissive of the two (PKCS#1 v1.5 is allowed, and
 //! an ECDSA signature may use any curve the key is on). A signature scheme the helper refuses (a weak hash, a curve
@@ -46,6 +47,8 @@ pub fn scheme_of(
         SignatureScheme::ECDSA_SECP256R1_SHA256
     } else if is(oids::ECDSA_WITH_SHA384) {
         SignatureScheme::ECDSA_SECP384R1_SHA384
+    } else if is(oids::ECDSA_WITH_SHA512) {
+        SignatureScheme::ECDSA_SECP521R1_SHA512
     } else if allow_legacy && is(oids::SHA1_WITH_RSA_ENCRYPTION) {
         sigverify::RSA_PKCS1_SHA1
     } else {

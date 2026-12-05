@@ -164,6 +164,7 @@ fn real_self_signed_roots_agree_with_openssl() {
                 | "sha512WithRSAEncryption"
                 | "ecdsa-with-SHA256"
                 | "ecdsa-with-SHA384"
+                | "ecdsa-with-SHA512"
         );
         match run(&[&der], &a, time, strict) {
             Ok(()) => {
@@ -213,7 +214,7 @@ fn real_self_signed_roots_agree_with_openssl() {
     );
 }
 
-const EXPECTED_ACCEPTED: usize = 17;
+const EXPECTED_ACCEPTED: usize = 18;
 const EXPECTED_WEAK: usize = 1;
-const EXPECTED_UNSUPPORTED: usize = 8;
+const EXPECTED_UNSUPPORTED: usize = 7;
 const EXPECTED_OTHER: usize = 14;

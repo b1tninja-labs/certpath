@@ -158,7 +158,6 @@ fn tlskit_adapter_maps_x509_algorithms() {
         oids::SHA512_256_WITH_RSA_ENCRYPTION,
         oids::ID_RSASSA_PSS,
         oids::ECDSA_WITH_SHA224,
-        oids::ECDSA_WITH_SHA512,
         oids::ID_ED25519,
         oids::ID_ED448,
         oids::RSA_ENCRYPTION,
@@ -214,19 +213,24 @@ fn tlskit_adapter_maps_x509_algorithms() {
         }
     }
 
-    // P-521: its own pair, ecdsa-with-SHA512, is not mapped (unsupported, strict or legacy); the mapped ECDSA
-    // identifiers over a P-521 key reach sigverify, which cannot use the key for a P-256 or P-384 scheme: rejected,
-    // and in no case accepted.
+    // P-521: its own pair, ecdsa-with-SHA512, is mapped (tlskit builds secp521r1 since 2026-12-05); the stand-in
+    // key of this test is on no curve, so it is rejected, and `wycheproof.rs` shows the 191 valid vectors accepted.
+    // The other mapped ECDSA identifiers over a P-521 key reach sigverify, which cannot use the key for a P-256 or
+    // P-384 scheme; in no case is anything accepted.
     for v in [STRICT, LEGACY] {
         assert_eq!(
             verdict(v, &p521, &alg(oids::ECDSA_WITH_SHA512, None), msg, &sig),
-            Verdict::Unsupported
+            Verdict::Rejected
         );
+        // SHA-256 and SHA-384 on a P-521 key are hashes weaker than the curve: strict policy refuses them as
+        // unsupported; the legacy policy lets them reach the key, which those schemes cannot use: rejected. Never accepted.
         for arcs in [oids::ECDSA_WITH_SHA256, oids::ECDSA_WITH_SHA384] {
-            assert_eq!(
-                verdict(v, &p521, &alg(arcs, None), msg, &sig),
+            let want = if v.allow_legacy {
                 Verdict::Rejected
-            );
+            } else {
+                Verdict::Unsupported
+            };
+            assert_eq!(verdict(v, &p521, &alg(arcs, None), msg, &sig), want);
         }
     }
     // A mapped algorithm on a key of another curve than its scheme names is not accepted: SHA-256 on a P-384 key is

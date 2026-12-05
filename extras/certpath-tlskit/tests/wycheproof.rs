@@ -256,6 +256,24 @@ fn ecdsa_signatures_through_the_adapter() {
         run_file("ecdsa_secp256r1_sha256_test", "SHA-256", &p256),
         supported(132, 176, 0)
     );
+    // ecdsa-with-SHA512 on a P-256 key is a valid X.509 pairing now that `ecdsa-with-SHA512` maps to
+    // `ecdsa_secp521r1_sha512` (the key's curve decides, as for the other ECDSA identifiers).
+    let p256_sha512 = Mapping {
+        key: |g| ec_key(oids::SECP256R1, 32)(g),
+        algorithm: alg(oids::ECDSA_WITH_SHA512, false),
+    };
+    assert_eq!(
+        run_file("ecdsa_secp256r1_sha512_test", "SHA-512", &p256_sha512),
+        supported(188, 80, 0)
+    );
+    let p521 = Mapping {
+        key: |g| ec_key(oids::SECP521R1, 66)(g),
+        algorithm: alg(oids::ECDSA_WITH_SHA512, false),
+    };
+    assert_eq!(
+        run_file("ecdsa_secp521r1_sha512_test", "SHA-512", &p521),
+        supported(191, 175, 0)
+    );
     let p384 = Mapping {
         key: |g| ec_key(oids::SECP384R1, 48)(g),
         algorithm: alg(oids::ECDSA_WITH_SHA384, false),
@@ -311,13 +329,7 @@ fn run_unsupported(name: &str, hash: &str, map: &Mapping) -> (usize, usize) {
 
 #[test]
 fn files_the_adapter_cannot_express_are_never_accepted() {
-    // ecdsa-with-SHA512 and a SHA-256 signature on a P-384 key: no scheme of `sigverify` carries either.
-    let p256_sha512 = Mapping {
-        key: |g| ec_key(oids::SECP256R1, 32)(g),
-        algorithm: alg(oids::ECDSA_WITH_SHA512, false),
-    };
-    let got = run_unsupported("ecdsa_secp256r1_sha512_test", "SHA-512", &p256_sha512);
-    assert_eq!(got, (268, 268));
+    // A SHA-256 signature on a P-384 key: no scheme of `sigverify` carries it (a hash weaker than the curve).
     let p384_sha256 = Mapping {
         key: |g| ec_key(oids::SECP384R1, 48)(g),
         algorithm: alg(oids::ECDSA_WITH_SHA256, false),

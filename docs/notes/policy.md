@@ -88,8 +88,10 @@ PKITS policy sections and the OpenSSL chains (below) are the evidence on the beh
   is pkix's record of PKITS.pdf and was not checked against the document here** (second-hand, see `docs/notes/conformance.md`);
   the signatures are not checked in this run (accept-all verifier), so the run says nothing about 4.8 to 4.12 with real
   signatures; the `extras` package was not extended.
-- OpenSSL 3.5.6 as an oracle, once: see `docs/notes/oracles.md`. One systematic difference is recorded there: with an
-  explicit policy required and no `-policy` given, `openssl verify` rejects paths whose authority set is not empty.
+- OpenSSL 3.5.6 as an oracle, once: see `docs/notes/oracles.md`. One difference is recorded there and explained: with an
+  explicit policy required and no `-policy` given, `openssl verify` rejects paths whose authority set is not empty because
+  it takes the absent user set as empty, not as any-policy; with `-policy 2.5.29.32.0` its verdicts equal certpath's
+  (`policy::openssl_names_any_policy_as_the_rfc_any_policy_set`).
 
 ## Things to watch
 

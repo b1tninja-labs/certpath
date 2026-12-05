@@ -2,7 +2,7 @@
 
 Written 2026-12-04. `D:/temp/claude/certpath-revoc-mutate/mutate.py` (outside the repository) applies one textual mutant at a time to a copy of the tree, runs `cargo test --test crl --test revocation` (120 s cap), and restores the text. A mutant is killed when a test fails.
 
-**56 mutants defined; all 56 were run; 55 are killed, 1 ([42]) did not compile and is not counted as killed.** [3] and [31] survived the first run; tests were added and both are killed on re-run. [8] (as first written) did not compile; it was replaced by an inverted version test, which is killed. [42] needs `#[default]` moved and was not redone. The first run used the tests as of commit c42aa42 plus the tests added since, as the table notes.
+**56 mutants defined; all 56 were run and all 56 are killed.** [3] and [31] survived the first run; tests were added and both are killed on re-run. [8] (as first written) did not compile; it was replaced by an inverted version test, which is killed. [42] did not compile as first written (the enum lost its `#[default]`); it was redone by moving `#[default]` from `HardFail` to `SoftFail`, and is killed. [42] and [46] to [55] (the OCSP freshness window, the skip-extension variants, the `validate` skip wiring) were re-run on 2026-12-04 against the current tree, each with its own build and a 120 s cap, and all are killed by the tests named below. The first run used the tests as of commit c42aa42 plus the tests added since, as the table notes.
 
 | # | Mutant | Result |
 |---|---|---|
@@ -48,7 +48,7 @@ Written 2026-12-04. `D:/temp/claude/certpath-revoc-mutate/mutate.py` (outside th
 | 39 | crl: relative name base count | killed by a_relative_distribution_point_name_is_appended_to_the_issuer_name |
 | 40 | crl: relative name last RDN not compared | killed by a_relative_distribution_point_name_is_appended_to_the_issuer_name |
 | 41 | crl: assumed DP names not matched | killed by a_relative_distribution_point_name_is_appended_to_the_issuer_name, idp_names_against_the_assumed_distribution_point_and_a_crl_issuer_only_on |
-| 42 | rev: missing info default soft | DID NOT COMPILE |
+| 42 | rev: missing info default soft (`#[default]` moved to `SoftFail`) | killed by missing_information_is_a_hard_failure_unless_the_caller_softens_it |
 | 43 | rev: hard fail maps to not revoked | killed by a_complete_crl_that_needs_a_delta_and_has_none_cannot_clear_a_certificate, crl_issuer_path_revocation_is_checked, missing_information_is_a_h |
 | 44 | rev: soft fail maps to unknown | killed by missing_information_is_a_hard_failure_unless_the_caller_softens_it |
 | 45 | rev: OCSP thisUpdate in the future current | killed by ocsp_answers_stand_in_for_a_missing_crl_but_never_override_a_revocation |

@@ -983,10 +983,13 @@ fn pkits_policy_sections_4_8_to_4_12() {
 
 const OPENSSL_POLICY: &str = include_str!("data/chains/oracle-policy.txt");
 
-/// What certpath answers, by RFC 9618 5.5, for the chains whose option set OpenSSL cannot be compared on: with
-/// an explicit policy required (`-explicit_policy`, or by the chain itself) and no `-policy`, `openssl verify` rejects every chain, including a path whose authority set
-/// is not empty (observed, `oracle-policy.txt`; the cause was not investigated; PKITS 4.8.1 test 1 is the document's
-/// own case for any-policy with initial-explicit-policy and certpath meets it).
+const OPENSSL_POLICY_ANY: &str = include_str!("data/chains/oracle-policy-any.txt");
+
+/// The RFC 9618 5.5 answer for the user-initial-policy-set any-policy when an explicit policy is required: the path
+/// is valid when the authority-constrained set is not empty. `openssl verify` does not give that answer when
+/// `-policy` is left out (its absent user set is the empty set, not any-policy, `docs/notes/oracles.md`), but gives
+/// it row by row once `-policy 2.5.29.32.0` names anyPolicy (`oracle-policy-any.txt`,
+/// `openssl_names_any_policy_as_the_rfc_any_policy_set`). PKITS 4.8.1 test 1 is the document's own case.
 fn explicit_with_any_user_set(chain: &str, inhibit_any: bool, inhibit_map: bool) -> bool {
     match chain {
         "same" | "requirea" => true,
@@ -996,27 +999,39 @@ fn explicit_with_any_user_set(chain: &str, inhibit_any: bool, inhibit_map: bool)
     }
 }
 
-#[test]
-fn openssl_policy_chains_agree_with_the_oracle() {
+/// One oracle row run through certpath: the chain of `name`, the options of an `openssl verify` line, and the
+/// user-initial-policy-set `user` in place of what the options say.
+fn run_policy_row(name: &str, opts: &str, user: UserPolicySet<'_>) -> bool {
     let root = fixture("pol-root");
     let anchor = anchor_of(&root);
-    let (mut compared, mut own) = (0, 0);
+    let stems: Vec<String> = if name.starts_with("inh") {
+        vec![
+            format!("pol-{name}-ca1"),
+            format!("pol-{name}-ca2"),
+            format!("pol-{name}-leaf"),
+        ]
+    } else {
+        vec![format!("pol-{name}-ca"), format!("pol-{name}-leaf")]
+    };
+    let certs: Vec<Vec<u8>> = stems.iter().map(|s| fixture(s)).collect();
+    let path: Vec<&[u8]> = certs.iter().map(Vec::as_slice).collect();
+    let table = table_for(&root, &path);
+    let tokens: Vec<&str> = opts.split(' ').collect();
+    let mut inputs = Inputs::new(common::T2027);
+    inputs.policy.initial_explicit_policy = tokens.contains(&"-explicit_policy");
+    inputs.policy.initial_any_policy_inhibit = tokens.contains(&"-inhibit_any");
+    inputs.policy.initial_policy_mapping_inhibit = tokens.contains(&"-inhibit_map");
+    inputs.policy.user_initial_policy_set = user;
+    validate(&path, &anchor, &inputs, &table, &AssumeNotRevoked).is_ok()
+}
+
+#[test]
+fn openssl_policy_chains_agree_with_the_oracle() {
+    let (mut compared, mut own, mut empty_set) = (0, 0, 0);
     for line in OPENSSL_POLICY.lines() {
         let f: Vec<&str> = line.split('\t').collect();
         let (name, opts, result) = (f[0], f[1], f[2]);
         let oracle_ok = !result.contains("error");
-        let stems: Vec<String> = if name.starts_with("inh") {
-            vec![
-                format!("pol-{name}-ca1"),
-                format!("pol-{name}-ca2"),
-                format!("pol-{name}-leaf"),
-            ]
-        } else {
-            vec![format!("pol-{name}-ca"), format!("pol-{name}-leaf")]
-        };
-        let certs: Vec<Vec<u8>> = stems.iter().map(|s| fixture(s)).collect();
-        let path: Vec<&[u8]> = certs.iter().map(Vec::as_slice).collect();
-        let table = table_for(&root, &path);
         let tokens: Vec<&str> = opts.split(' ').collect();
         let policy_arcs: Option<Vec<u64>> = tokens.iter().position(|t| *t == "-policy").map(|k| {
             tokens[k + 1]
@@ -1025,28 +1040,58 @@ fn openssl_policy_chains_agree_with_the_oracle() {
                 .collect()
         });
         let list: Vec<&[u64]> = policy_arcs.iter().map(Vec::as_slice).collect();
-        let mut inputs = Inputs::new(common::T2027);
-        inputs.policy.initial_explicit_policy = tokens.contains(&"-explicit_policy");
-        inputs.policy.initial_any_policy_inhibit = tokens.contains(&"-inhibit_any");
-        inputs.policy.initial_policy_mapping_inhibit = tokens.contains(&"-inhibit_map");
-        if policy_arcs.is_some() {
-            inputs.policy.user_initial_policy_set = UserPolicySet::Set(&list);
-        }
-        let got = validate(&path, &anchor, &inputs, &table, &AssumeNotRevoked);
+        let user = if policy_arcs.is_some() {
+            UserPolicySet::Set(&list)
+        } else {
+            UserPolicySet::Any
+        };
+        let got = run_policy_row(name, opts, user);
         // The intermediates of `require` and `requirea` demand an explicit policy themselves.
-        let explicit = inputs.policy.initial_explicit_policy || name.starts_with("require");
+        let explicit = tokens.contains(&"-explicit_policy") || name.starts_with("require");
         if explicit && policy_arcs.is_none() {
+            // `openssl verify` with no `-policy` answers as for an empty user-initial-policy-set: certpath's
+            // `Set(&[])` gives the same answer on every one of these rows (the cause, oracles.md) ...
+            let none: &[&[u64]] = &[];
+            assert_eq!(
+                run_policy_row(name, opts, UserPolicySet::Set(none)),
+                oracle_ok,
+                "{line}: empty set"
+            );
+            empty_set += 1;
+            // ... and the RFC 9618 5.5 answer for any-policy is the one certpath gives for `Any`.
             let want = explicit_with_any_user_set(
                 name,
-                inputs.policy.initial_any_policy_inhibit,
-                inputs.policy.initial_policy_mapping_inhibit,
+                tokens.contains(&"-inhibit_any"),
+                tokens.contains(&"-inhibit_map"),
             );
-            assert_eq!(got.is_ok(), want, "{line}: {got:?}");
+            assert_eq!(got, want, "{line}");
             own += 1;
         } else {
-            assert_eq!(got.is_ok(), oracle_ok, "{line}: {got:?}");
+            assert_eq!(got, oracle_ok, "{line}");
             compared += 1;
         }
     }
-    assert!(compared >= 20 && own >= 20, "{compared} {own}");
+    assert!(
+        compared >= 20 && own >= 20 && empty_set == own,
+        "{compared} {own} {empty_set}"
+    );
+}
+
+/// With the user-initial-policy-set given to `openssl verify` as anyPolicy, OpenSSL's answer is the RFC 9618 5.5
+/// answer certpath gives for `UserPolicySet::Any`, on every row including those with an explicit policy required.
+#[test]
+fn openssl_names_any_policy_as_the_rfc_any_policy_set() {
+    let mut rows = 0;
+    let mut rejected = 0;
+    for line in OPENSSL_POLICY_ANY.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        let (name, opts, result) = (f[0], f[1], f[2]);
+        assert!(opts.contains("-policy 2.5.29.32.0"), "{line}");
+        let oracle_ok = !result.contains("error");
+        let got = run_policy_row(name, opts, UserPolicySet::Any);
+        assert_eq!(got, oracle_ok, "{line}");
+        rows += 1;
+        rejected += usize::from(!oracle_ok);
+    }
+    assert!(rows >= 24 && rejected >= 8, "{rows} {rejected}");
 }

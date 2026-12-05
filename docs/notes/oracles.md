@@ -72,12 +72,24 @@ compares certpath's answer row by row.
   explicit policy because the mapping is inhibited, respectively the anyPolicy certificate is ignored; `require` rejects
   (the leaf has no policy); `dup` is rejected by OpenSSL as an invalid policy extension (error 42) and by certpath as
   `DuplicatePolicy`.
-- **Difference, recorded and not resolved:** with an explicit policy required (by `-explicit_policy`, or by the chain's own
-  requireExplicitPolicy) and *no* `-policy`, OpenSSL rejects every chain ("no explicit policy", an empty authority set is
-  printed), including `same`, where RFC 9618 5.5 gives the user-constrained set {A} (user-initial-policy-set any-policy)
-  and certpath accepts. NIST PKITS 4.8.1 test 1 (any-policy with initial-explicit-policy, expected valid) agrees with
-  certpath, and certpath meets all of PKITS 4.8 to 4.12; the cause in OpenSSL was not investigated. The test does not
-  compare those 22 rows with OpenSSL; it checks certpath against the RFC 9618 answer for each (`explicit_with_any_user_set`).
+- **Explicit policy with no `-policy` (investigated 2026-12-04; OpenSSL's behaviour, not a certpath defect).** With an
+  explicit policy required (by `-explicit_policy`, or by the chain's own requireExplicitPolicy) and *no* `-policy`,
+  OpenSSL rejects every chain ("no explicit policy", `User Policies: <empty>` printed), including `same`, where RFC 9618
+  5.5 gives {A} for user-initial-policy-set any-policy (22 rows of `oracle-policy.txt`). RFC 5280 6.1.1 (c) says the
+  user-initial-policy-set "contains the special value any-policy if the user is not concerned about certificate
+  policy", and 9618 5.5 (g)(6) intersects only when the set "is not anyPolicy". Re-running the same chains with
+  `-policy 2.5.29.32.0` (anyPolicy; `tests/data/chains/gen_policy_any.sh`, `oracle-policy-any.txt`, 24 rows, with
+  `-explicit_policy` and with `-inhibit_any` and `-inhibit_map` where they matter) gives OpenSSL's verdict equal to the
+  RFC 9618 5.5 answer on every row: `same`, `map`, `any`, `requirea` accepted, `require` (the leaf has no policy)
+  rejected, `map` rejected under `-inhibit_map`, `any` under `-inhibit_any`, `inhmap` and `inhany` rejected under an
+  explicit policy; `-policy_check -policy 2.5.29.32.0` alone accepts `requirea` and rejects `require`. So OpenSSL
+  treats an absent user policy set as the empty set rather than as any-policy; the sentence "`-policy` left out" does
+  not mean the RFC's any-policy. certpath's `UserPolicySet::Set(&[])` (an empty set accepts no policy) gives OpenSSL's
+  verdict on all 22 rows. No code change. **Not established:** the OpenSSL source was not read here, so which
+  function builds the empty set is unverified; the evidence is behavioural, from the 3.5.6 binary. The test
+  `policy::openssl_policy_chains_agree_with_the_oracle` now requires, for those 22 rows, that `Any` gives the RFC
+  answer and that the empty set gives OpenSSL's; `policy::openssl_names_any_policy_as_the_rfc_any_policy_set` compares
+  the 24 anyPolicy rows with OpenSSL directly. Mutation: `UserPolicySet::Any` treated as the empty set fails both.
 
 ## NIST PKITS 1.0.1
 

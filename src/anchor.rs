@@ -1,6 +1,7 @@
 //! Trust anchor information. RFC 5280 6.1.1 (d), RFC 6818 4, RFC 9925 4.
 
 use crate::reader::CertView;
+use crate::trust_anchor_info::TrustAnchorInfo;
 use x509kit::{Name, SubjectPublicKeyInfo};
 
 /// The trusted issuer name, public key algorithm, public key and parameters (RFC 5280 6.1.1 (d) (1) to (4)).
@@ -11,13 +12,17 @@ use x509kit::{Name, SubjectPublicKeyInfo};
 /// and key: its signature, validity and extensions are not examined, and any constraints it carries are not
 /// applied (RFC 5280 6.2 paragraph 3, RFC 6818 4) unless the caller sets
 /// [`crate::inputs::AnchorConstraints::Enforce`] in the [`crate::Inputs`] (RFC 5937 3.2, which maps them into the
-/// initial inputs).
+/// initial inputs). An anchor taken from an RFC 5914 `TrustAnchorInfo` ([`crate::trust_anchor_info`]) carries its
+/// `CertPathControls`, which are always enforced.
 #[derive(Clone, Copy, Debug)]
 pub struct TrustAnchor<'a> {
     pub(crate) name: Name<'a>,
     pub(crate) key: SubjectPublicKeyInfo<'a>,
     /// The certificate the anchor was taken from, when it was: the source of the constraints that are opt-in.
     pub(crate) certificate: Option<CertView<'a>>,
+    /// The RFC 5914 `TrustAnchorInfo` the anchor was taken from, when it was: its `CertPathControls` are always
+    /// enforced ([`crate::trust_anchor_info`]).
+    pub(crate) info: Option<&'a TrustAnchorInfo<'a>>,
 }
 
 impl<'a> TrustAnchor<'a> {
@@ -28,6 +33,7 @@ impl<'a> TrustAnchor<'a> {
             name,
             key,
             certificate: None,
+            info: None,
         }
     }
 
@@ -39,6 +45,7 @@ impl<'a> TrustAnchor<'a> {
             name: cert.subject(),
             key: cert.spki(),
             certificate: Some(*cert),
+            info: None,
         }
     }
 

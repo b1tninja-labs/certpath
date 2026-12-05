@@ -32,6 +32,7 @@ pub mod reader;
 pub mod result;
 pub mod revocation;
 pub mod sig;
+pub mod trust_anchor_info;
 pub mod usage;
 pub mod validity;
 

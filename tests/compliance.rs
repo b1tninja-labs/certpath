@@ -694,11 +694,48 @@ fn the_profile_lint_is_an_opt_in_input_to_validate() {
     );
 }
 
-/// Stub for the open row that names this test in `ROADMAP.md` (M11), backlog B6.
+/// Backlog B6, through the public entry point: a `TrustAnchorInfo` (RFC 5914 2) read from DER is an anchor whose
+/// `CertPathControls` are enforced in all cases (RFC 5937 2 paragraph 2), here `nameConstr` and `pathLenConstraint`, with
+/// `Inputs::anchor_constraints` left at its default. `trust_anchor_info` holds the rest of the evidence.
 #[test]
-#[ignore = "not implemented: RFC 5914 TrustAnchorInfo and its CertPathControls as an anchor source"]
 fn trust_anchor_info_is_read_for_cert_path_controls() {
-    unimplemented!("ROADMAP row, see `ROADMAP.md`");
+    use certpath::trust_anchor_info::{Error, TrustAnchorChoice, TrustAnchorInfo, TrustAnchorList};
+    // CertPathControls { taName CN=Root, nameConstr [3] permitting dNSName example.com, pathLenConstraint [4] 0 }.
+    let permitted = tlv(0xa0, &seq(&[&tlv(0x82, b"example.com")]));
+    let name_constr = tlv(0xa3, &[permitted].concat());
+    let controls = seq(&[&cn("Root"), &name_constr, &tlv(0x84, &[0])]);
+    let info_der = seq(&[&spki(1), &tlv(0x04, &[1; 20]), &controls]);
+    let info = TrustAnchorInfo::decode(&info_der, &x509kit::Policy::STRICT).unwrap();
+    let anchor = info.anchor().unwrap();
+    let leaf = |dns: &str| {
+        let san = ext(&[2, 5, 29, 17], false, &seq(&[&tlv(0x82, dns.as_bytes())]));
+        Builder::new("Root", "Leaf", 2).with(san).build()
+    };
+    let go = |der: &[u8]| {
+        validate(
+            &[der],
+            &anchor,
+            &Inputs::new(T2027),
+            &AcceptAll,
+            &AssumeNotRevoked,
+        )
+        .map(|_| ())
+        .map_err(|e| (e.step, e.index, e.reason))
+    };
+    // pathLenConstraint 0 allows the target directly under the anchor, nameConstr decides the names.
+    assert_eq!(go(&leaf("www.example.com")), Ok(()));
+    assert_eq!(
+        go(&leaf("www.example.net")),
+        Err((Step::NameConstraints, 0, Reason::NameNotPermitted))
+    );
+    // The same list entry through the list and choice readers, and the refusals of RFC 5914 2.5 paragraph 2.
+    let entry = tlv(0xa2, &info_der);
+    let list_der = seq(&[&entry]);
+    let list = TrustAnchorList::decode(&list_der, &x509kit::Policy::STRICT).unwrap();
+    assert!(matches!(list.entries()[0], TrustAnchorChoice::TaInfo(_)));
+    let bare = seq(&[&spki(1), &tlv(0x04, &[1; 20])]);
+    let bare = TrustAnchorInfo::decode(&bare, &x509kit::Policy::STRICT).unwrap();
+    assert_eq!(bare.anchor().unwrap_err(), Error::NoCertPathControls);
 }
 
 /// RFC 5280 A.1 paragraph 162 (backlog B7), measured through `validate`: x509kit's reader enforces none of the `ub-*`

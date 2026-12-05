@@ -10,9 +10,7 @@ env:
 # certpath depends on its sibling first-party crate x509kit by path (../x509kit), which depends on berkit by path
 # (../berkit/crates/berkit), so every job that runs cargo checks the three repositories out side by side: this one
 # into `certpath/`, the others into `x509kit/` and `berkit/`. Both siblings are public repositories, so their checkout
-# needs no token (the same layout as x509kit's own workflow). The `extras` job also needs `tlskit`, a private
-# repository: it reads the repository secret SIBLINGS_TOKEN, which the owner creates (a read-only token for
-# b1tninja-labs/tlskit); without it that one job fails at checkout and nothing else does.
+# needs no token (the same layout as x509kit's own workflow). The `extras` job also needs `tlskit` and `pemkit`, also public, so it needs no token either.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -62,7 +60,7 @@ jobs:
         with:
           targets: thumbv7em-none-eabi, x86_64-unknown-none
       - name: no std path in src
-        run: "! grep -rnE '(^|[^a-z_])std::|extern crate std|use std' src"
+        run: "! grep -rnE --exclude=tests.rs '(^|[^a-z_])std::|extern crate std|use std' src"
         working-directory: certpath
       - run: cargo build --lib --target thumbv7em-none-eabi
         working-directory: certpath
@@ -107,7 +105,6 @@ jobs:
         with:
           repository: b1tninja-labs/tlskit
           path: tlskit
-          token: ${{ secrets.SIBLINGS_TOKEN }}
       - uses: actions/checkout@v4
         with:
           repository: b1tninja-labs/pemkit

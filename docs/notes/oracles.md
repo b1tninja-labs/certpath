@@ -267,3 +267,20 @@ has no path builder with backtracking that was run as a peer here: `openssl veri
 interoperability is claimed (`AGENTS.md` invariant 10). The indirect CRLs of `certpath-fetch/indirect_crl` are not OpenSSL's:
 `openssl ca -gencrl` cannot write the `certificateIssuer` entry extension (`docs/notes/fetch.md`, "Indirect CRLs").
 
+## Post-quantum and CNSA fixtures (`tests/data/pq`, 2026-12-06)
+
+OpenSSL 3.5.6 again; every key is a throwaway and not kept. Roots are self-signed with `basicConstraints critical,CA:TRUE`, `keyUsage
+critical,keyCertSign,cRLSign` and a subject key identifier (the CNSA 2.0 self-signed CA of the draft's section 7.1); leaves are `x509 -req` or
+`x509 -new -force_pubkey` signed by the root.
+
+| Fixture | Made with |
+|---|---|
+| `mldsa87_root`, `mldsa87_leaf`, `mlkem1024_leaf`, `mldsa87_leaf_noeku`, `mldsa87_leaf_noski` (no key identifier), `mldsa87_crl` | ML-DSA-87 root; leaves with `keyUsage critical,digitalSignature` (or `keyEncipherment` for the ML-KEM-1024 key) and `extendedKeyUsage serverAuth` (none for `_noeku`), SKI and AKI; `openssl ca -gencrl` |
+| `mldsa65_root`, `mldsa65_leaf`, `mldsa65_crl` | the same with ML-DSA-65 |
+| `p384_root`, `p384_leaf`, `p384_leaf_sha256`, `p384_leaf_sha512`, `p384_crl_sha384`, `p384_crl_sha256` | P-384 root signed with SHA-384; leaf with `-sha384` and `-sha256`; CRLs with `-md sha384` and `-md sha256` |
+| `p256_root`, `p256_leaf` | P-256, SHA-256 |
+| `rsa3072_root`, `rsa3072_leaf`, `rsa3072_leaf_sha256`, `rsa2048_leaf`, `rsa3072_crl_sha384`, `rsa3072_crl_sha256` | 3072 bit RSA root with SHA-384; a 3072 bit leaf with SHA-384 and SHA-256, a 2048 bit leaf with SHA-384; CRLs with each hash |
+| `slhdsa_sha2-128s` | a copy of x509kit's `tests/data/pq` fixture |
+| `rfc9802_appendix_a_hss` | the certificate printed in RFC 9802 Appendix A (DER from the PEM), not OpenSSL |
+
+The dates are 2026-12-06 to 2126; the tests validate at 2027-01-01 (the HSS certificate at 2027-01-15, inside its 2024 to 2034 validity).

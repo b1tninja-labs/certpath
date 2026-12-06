@@ -311,6 +311,10 @@ struct Cert {
     algorithm: Vec<u8>,
     unique_id: bool,
     exts: Vec<Vec<u8>>,
+    /// The `SubjectPublicKeyInfo`; an Ed25519 key unless a fixture says otherwise.
+    key: Vec<u8>,
+    /// The `signatureValue` BIT STRING (a short one unless a fixture says otherwise).
+    signature: Vec<u8>,
 }
 
 const SKI_ARCS: &[u64] = &[2, 5, 29, 14];
@@ -347,6 +351,8 @@ impl Cert {
             algorithm: seq(&[&oid(ED25519)]),
             unique_id: false,
             exts: vec![ski_ext(false), aki_ext(false)],
+            key: spki(2),
+            signature: tlv(0x03, &[0, 0xAA, 0xBB]),
         }
     }
 
@@ -377,7 +383,7 @@ impl Cert {
         let validity = seq(&[&self.not_before, &self.not_after]);
         let version = tlv(0xa0, &integer(2));
         let serial = tlv(0x02, &self.serial);
-        let key = spki(2);
+        let key = self.key.clone();
         let unique = tlv(0x81, &[0, 0xAA]);
         let refs: Vec<&[u8]> = self.exts.iter().map(Vec::as_slice).collect();
         let exts = tlv(0xa3, &seq(&refs));
@@ -397,7 +403,7 @@ impl Cert {
             parts.push(&exts);
         }
         let tbs = seq(&parts);
-        seq(&[&tbs, &self.algorithm, &tlv(0x03, &[0, 0xAA, 0xBB])])
+        seq(&[&tbs, &self.algorithm, &self.signature])
     }
 }
 
@@ -442,10 +448,10 @@ fn distribution_points(arcs: &[u64], critical: bool) -> Vec<u8> {
     ext(arcs, critical, &seq(&[&seq(&[&full])]))
 }
 
-/// One certificate for each finding of x509kit's lint (38 of them), made by breaking exactly the rule the finding
+/// One certificate for each finding of x509kit's lint (the whole of `Finding::ALL`), made by breaking exactly the rule the finding
 /// states in an otherwise clean certificate (a clean end entity, or a clean CA where the rule is about a CA). The
 /// `Disposition` is the mapping the test pins, written out independently of `profile::disposition`.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::items_after_statements)]
 fn provoked() -> Vec<(Finding, Disposition, Cert)> {
     use Disposition::{Fatal, Warning as Warn};
     let mut v: Vec<(Finding, Disposition, Cert)> = Vec::new();
@@ -703,6 +709,37 @@ fn provoked() -> Vec<(Finding, Disposition, Cert)> {
             Some(ext(CRLDP, false, &seq(&[&seq(&[&point, &reasons])]))),
         ),
     );
+    // The post-quantum rules (RFC 9881, RFC 9935, RFC 9909; x509kit's `pq` findings).
+    let pq_key = |arcs: &[u64], len: usize| {
+        let mut bits = vec![0u8];
+        bits.extend(vec![0x11; len]);
+        seq(&[&seq(&[&oid(arcs)]), &tlv(0x03, &bits)])
+    };
+    const ML_DSA_44: &[u64] = &[2, 16, 840, 1, 101, 3, 4, 3, 17];
+    const ML_KEM_768: &[u64] = &[2, 16, 840, 1, 101, 3, 4, 4, 2];
+    let mut short = clean();
+    short.key = pq_key(ML_DSA_44, 1311);
+    add(Finding::PqPublicKeyInvalid, Fatal, short);
+    let mut agree = clean();
+    agree.key = pq_key(ML_DSA_44, 1312);
+    add(
+        Finding::PqKeyUsageNoSignatureBit,
+        Fatal,
+        ku_ca(agree, &[4], true),
+    );
+    let mut enc = clean();
+    enc.key = pq_key(ML_DSA_44, 1312);
+    add(
+        Finding::PqKeyUsageForbiddenBit,
+        Fatal,
+        ku_ca(enc, &[0, 2], true),
+    );
+    let mut kem = clean();
+    kem.key = pq_key(ML_KEM_768, 1184);
+    add(Finding::MlKemKeyUsage, Fatal, ku_ca(kem, &[0, 2], true));
+    let mut sig = clean();
+    sig.algorithm = seq(&[&oid(ML_DSA_44)]);
+    add(Finding::PqSignatureLength, Fatal, sig);
     v
 }
 
@@ -771,6 +808,31 @@ fn each_finding_is_provoked_and_mapped_by_the_strict_profile() {
             assert_eq!(result, Ok(vec![Warning { index: 0, finding }]), "{id}");
         }
         waived_everything(&der, &cert.issuer, id);
+    }
+}
+
+/// The five post-quantum findings of x509kit's lint are fatal under the strict profile, each on its own certificate.
+#[test]
+fn the_post_quantum_findings_are_fatal_under_the_strict_profile() {
+    let pq = [
+        Finding::PqPublicKeyInvalid,
+        Finding::PqKeyUsageNoSignatureBit,
+        Finding::PqKeyUsageForbiddenBit,
+        Finding::MlKemKeyUsage,
+        Finding::PqSignatureLength,
+    ];
+    let table = provoked();
+    for finding in pq {
+        let (_, _, cert) = table.iter().find(|(f, _, _)| *f == finding).unwrap();
+        assert_eq!(disposition(finding), Disposition::Fatal, "{}", finding.id());
+        let der = cert.der();
+        let e = strict_run(&der, &cert.issuer, &all_but(finding)).unwrap_err();
+        assert_eq!(
+            (e.step, e.reason),
+            (Step::Profile, Reason::ProfileViolation(finding)),
+            "{}",
+            finding.id()
+        );
     }
 }
 

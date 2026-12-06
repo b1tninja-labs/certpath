@@ -57,6 +57,9 @@ pub enum Step {
     /// The opt-in strict profile ([`Inputs::strict_profile`]): x509kit's profile lint over a certificate of the path.
     /// Not a step of RFC 5280 section 6.
     Profile,
+    /// The opt-in algorithm profile ([`Inputs::algorithm_profile`]): the signature algorithm and public key of a
+    /// certificate, and under CNSA 2.0 its certificate profile. Not a step of RFC 5280 section 6.
+    Algorithm,
     /// Policy processing: 6.1.3 (d) to (f), 6.1.4 (a), (b), (h) to (j), 6.1.5 (a), (b), (g) and the outcome.
     Policy,
 }
@@ -150,6 +153,13 @@ pub enum Reason {
     /// mapping ([`crate::profile::disposition`]) makes it fatal: a MUST of RFC 5280 (or RFC 9608) on a conforming CA.
     /// The value is the finding, a fixed identifier of the lint; nothing of the certificate is copied.
     ProfileViolation(x509kit::profile::Finding),
+    /// Under [`Inputs::algorithm_profile`]: the signature algorithm is not one the profile allows.
+    AlgorithmNotAllowed,
+    /// Under [`Inputs::algorithm_profile`]: a public key (the anchor's or a certificate's) is not one the profile allows.
+    KeyNotAllowed,
+    /// Under [`crate::AlgorithmProfile::Cnsa2`]: x509kit's `cnsa2::lint_cnsa2` reports this MUST finding of
+    /// `draft-jenkins-cnsa2-pkix-profile-08` (an Internet-Draft, work in progress) on the certificate.
+    Cnsa2Profile(x509kit::cnsa2::Cnsa2Finding),
 }
 
 /// A failed validation: the step, the path position and the reason.
@@ -248,6 +258,10 @@ pub fn validate<'a>(
         let last = i + 1 == n;
         let cert = CertView::read(der, &inputs.read_policy)
             .map_err(|_| err(Step::Reading, i, Reason::Unreadable))?;
+        // Opt-in algorithm profile (`Inputs::algorithm_profile`): not a step of RFC 5280 section 6.
+        if inputs.algorithm_profile.is_restricted() {
+            algorithm_profile_step(i, last, &cert, anchor, inputs)?;
+        }
         // Opt-in strict profile (`Inputs::strict_profile`): not a step of RFC 5280 section 6.
         if inputs.strict_profile {
             strict_profile(i, &cert, previous.as_ref(), inputs, &mut warnings)?;
@@ -339,6 +353,37 @@ pub fn validate<'a>(
         policy,
         warnings,
     })
+}
+
+/// The opt-in algorithm profile for the certificate at `index`: the anchor's key first (for the first certificate), then
+/// the signature algorithm, the subject key (an ML-KEM key only in the target) and, under CNSA 2.0, the certificate
+/// profile of the draft.
+fn algorithm_profile_step(
+    index: usize,
+    last: bool,
+    cert: &CertView<'_>,
+    anchor: &TrustAnchor<'_>,
+    inputs: &Inputs<'_>,
+) -> Result<(), Error> {
+    let profile = inputs.algorithm_profile;
+    if index == 0 && profile.check_key(&anchor.key(), false).is_err() {
+        return Err(err(Step::Algorithm, 0, Reason::KeyNotAllowed));
+    }
+    if profile
+        .check_signature(&cert.signature_algorithm())
+        .is_err()
+    {
+        return Err(err(Step::Algorithm, index, Reason::AlgorithmNotAllowed));
+    }
+    if profile.check_key(&cert.spki(), last).is_err() {
+        return Err(err(Step::Algorithm, index, Reason::KeyNotAllowed));
+    }
+    if profile == crate::algorithm_profile::AlgorithmProfile::Cnsa2 {
+        if let Some(f) = cert.cnsa2_findings().iter().find(|f| f.is_must()) {
+            return Err(err(Step::Algorithm, index, Reason::Cnsa2Profile(f)));
+        }
+    }
+    Ok(())
 }
 
 /// The opt-in strict profile checks of [`crate::profile`] for the certificate at `index`, whose issuer is `issuer`

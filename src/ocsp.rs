@@ -23,6 +23,7 @@ use x509kit::{
     SubjectPublicKeyInfo, days_from_civil, oids,
 };
 
+use crate::algorithm_profile::AlgorithmProfile;
 use crate::anchor::TrustAnchor;
 use crate::critical::{self, Position};
 use crate::names;
@@ -119,6 +120,9 @@ pub struct Expected<'a> {
     pub accept_unchecked_responder: bool,
     /// How the certificates and names inside the response are read.
     pub read_policy: Policy,
+    /// The algorithm profile the response's signature, its signer's key and a delegated responder's certificate
+    /// must meet ([`Error::AlgorithmNotAllowed`]); [`AlgorithmProfile::Any`] by default.
+    pub algorithm_profile: AlgorithmProfile,
 }
 
 impl<'a> Expected<'a> {
@@ -134,6 +138,7 @@ impl<'a> Expected<'a> {
             max_age: None,
             accept_unchecked_responder: false,
             read_policy: Policy::STRICT,
+            algorithm_profile: AlgorithmProfile::Any,
         }
     }
 }
@@ -222,6 +227,12 @@ pub enum Error {
     SignatureRejected,
     /// The verifier does not implement the signature algorithm or the key.
     SignatureUnsupported,
+    /// The response's signature algorithm, or a delegated responder certificate's, is not allowed by
+    /// [`Expected::algorithm_profile`].
+    AlgorithmNotAllowed,
+    /// The key that signed the response (the issuer's, or a delegated responder's) is not allowed by
+    /// [`Expected::algorithm_profile`].
+    KeyNotAllowed,
     /// The digest provider could not hash what a comparison needed.
     DigestUnsupported,
     /// No `SingleResponse` is about the certificate.
@@ -814,21 +825,41 @@ fn authorise_and_verify(
         }
     };
     if responder_matches(&basic.responder, issuer.name, &issuer.key.spki, d) {
-        match verify(
-            verifier,
-            &issuer.key,
-            basic.sig_alg,
-            basic.tbs,
-            basic.signature,
-        ) {
-            Ok(()) => return Ok(Signer::Issuer),
-            Err(e) => note(e),
+        if expected
+            .algorithm_profile
+            .check_key(&issuer.key.spki, false)
+            .is_err()
+        {
+            note(Error::KeyNotAllowed);
+        } else {
+            match verify(
+                verifier,
+                &issuer.key,
+                basic.sig_alg,
+                basic.tbs,
+                basic.signature,
+            ) {
+                Ok(()) => return Ok(Signer::Issuer),
+                Err(e) => note(e),
+            }
         }
     }
     for cert in &basic.certs {
         let is_issuer = names::dn_matches(cert.subject(), issuer.name).unwrap_or(false)
             && cert.spki().encoding == issuer.key.spki.encoding;
         if is_issuer || !responder_matches(&basic.responder, cert.subject(), &cert.spki(), d) {
+            continue;
+        }
+        let profile = expected.algorithm_profile;
+        if profile
+            .check_signature(&cert.signature_algorithm())
+            .is_err()
+        {
+            note(Error::AlgorithmNotAllowed);
+            continue;
+        }
+        if profile.check_key(&cert.spki(), false).is_err() {
+            note(Error::KeyNotAllowed);
             continue;
         }
         if let Err(why) = authorise_delegate(cert, expected, target, verifier) {
@@ -934,6 +965,10 @@ pub fn check_response<'a>(
         provider: digests,
         refused: Cell::new(false),
     };
+    let profile = expected.algorithm_profile;
+    if profile.check_signature(&basic.sig_alg).is_err() {
+        return Err(Error::AlgorithmNotAllowed);
+    }
     let signer = authorise_and_verify(&basic, expected, &target, verifier, &d)?;
 
     let nonce_matched = nonce_check(expected.nonce, &basic.extensions)?;

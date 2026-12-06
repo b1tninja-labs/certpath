@@ -217,3 +217,11 @@ Every entry was read through `primarysource`; status was confirmed with `rfc_inf
 | RFC 4511, LDAP: The Protocol (2006-06, PROPOSED STANDARD, current) | the plan for LDAP (not built) | **Status** only (obsoletes RFC 2251, 2830, 3771; 7 verified errata, not read). Unread |
 | RFC 4523, LDAP Schema Definitions for X.509 Certificates (2006-06, PROPOSED STANDARD, current) | the attribute names of the plan | **Status** only (2 verified errata, not read). Unread |
 
+## Read for the algorithm profiles (2026-12-06)
+
+| Source | What was read | Used for |
+|---|---|---|
+| NSA advisory "Immediate Actions to Push Toward Post-Quantum" (PP-26-4956, December 2026, Ver 1.0) | **Not read here.** Read by the owner's session from the saved PDF and recorded in `D:/code/tlskit/docs/notes/cnsa2.md`: Appendix Table I (CNSS Policy 15 March 2025: ML-DSA-87, ML-KEM-1024, LMS and XMSS for firmware and software signing only, SHA-384 or SHA-512) and Table II (CNSA 1.0, October 2016: ECDSA P-384, SHA-384, RSA at least 3072) | the algorithm tables of `AlgorithmProfile` |
+| `draft-jenkins-cnsa2-pkix-profile-08` (2026-12-02, **Internet-Draft, Independent Submission, work in progress, not an RFC**) | §1 to §9 read through the datatracker text on 2026-12-06 (outline and requirement keywords): §4 general requirements, §6.1 to §6.4 base certificate values, §7.1 to §7.3 extensions by certificate type, §8 CRLs, §9 other revocation methods | `AlgorithmProfile::Cnsa2`, `x509kit::cnsa2` |
+| `draft-becker-cnsa2-tls-profile-06` | **Not read here** (the owner's note records it); TLS only | not used |
+| RFC 9881 (current) §2, §3, §4; RFC 9935 (current) §3, §4; RFC 9909 (current) §3, §5; RFC 9802 (current) §4, §5, Appendix A | `docs/sources.md` of `x509kit` records the lines | the identifiers and sizes the profile compares against (through x509kit) |

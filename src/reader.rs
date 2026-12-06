@@ -109,6 +109,12 @@ impl<'a> CertView<'a> {
         x509kit::profile::lint_with(&self.cert, &self.policy)
     }
 
+    /// The findings of x509kit's CNSA 2.0 certificate lint (`draft-jenkins-cnsa2-pkix-profile-08`, a draft).
+    #[must_use]
+    pub fn cnsa2_findings(&self) -> x509kit::cnsa2::Cnsa2Findings {
+        x509kit::cnsa2::lint_cnsa2(&self.cert)
+    }
+
     /// The extension list x509kit holds, for the iteration the caller wants.
     #[must_use]
     pub const fn extensions(&self) -> x509kit::Extensions<'a> {

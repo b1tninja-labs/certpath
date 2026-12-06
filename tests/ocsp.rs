@@ -2294,3 +2294,61 @@ fn certid_serial_is_an_integer_and_extensions_have_three_fields_at_most() {
         assert_eq!(refused(&w, &c), Error::Malformed);
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The opt-in algorithm profile (`Expected::algorithm_profile`).
+
+const ML_DSA_87: &[u64] = &[2, 16, 840, 1, 101, 3, 4, 3, 19];
+
+#[test]
+fn the_algorithm_profile_is_off_by_default_and_judges_the_response_signature() {
+    use certpath::AlgorithmProfile;
+    let w = world();
+    // Default: an Ed25519 response is accepted.
+    run(&w, &Case::issuer_signed()).expect("accepted");
+    // Cnsa2: the response signature must be ML-DSA-87, whatever the key.
+    let e = check(&w, &Case::issuer_signed(), |e| {
+        e.algorithm_profile = AlgorithmProfile::Cnsa2;
+    })
+    .unwrap_err();
+    assert_eq!(e, Error::AlgorithmNotAllowed);
+    // Cnsa1: ECDSA with SHA-256 is not the suite's (SHA-384), ECDSA with SHA-384 passes the algorithm check and then
+    // meets the issuer's Ed25519 key.
+    let mut c = Case::issuer_signed();
+    c.sig_alg = ob::alg(&[1, 2, 840, 10045, 4, 3, 2]);
+    let e = check(&w, &c, |e| e.algorithm_profile = AlgorithmProfile::Cnsa1).unwrap_err();
+    assert_eq!(e, Error::AlgorithmNotAllowed);
+    c.sig_alg = ob::alg(&[1, 2, 840, 10045, 4, 3, 3]);
+    let e = check(&w, &c, |e| e.algorithm_profile = AlgorithmProfile::Cnsa1).unwrap_err();
+    assert_eq!(e, Error::KeyNotAllowed);
+}
+
+#[test]
+fn the_algorithm_profile_judges_the_issuer_key_and_a_delegated_responders_certificate() {
+    use certpath::AlgorithmProfile;
+    let w = world();
+    // An ML-DSA-87 response signed by an Ed25519 issuer key: the signature algorithm is allowed, the key is not.
+    let mut c = Case::issuer_signed();
+    c.sig_alg = ob::alg(ML_DSA_87);
+    let e = check(&w, &c, |e| e.algorithm_profile = AlgorithmProfile::Cnsa2).unwrap_err();
+    assert_eq!(e, Error::KeyNotAllowed);
+    // Without the profile the same response is accepted.
+    check(&w, &c, |_| {}).expect("accepted");
+    // A delegated responder whose certificate is signed with Ed25519: the algorithm is refused.
+    let mut d = Case::delegated(&w);
+    d.sig_alg = ob::alg(ML_DSA_87);
+    let e = check(&w, &d, |e| e.algorithm_profile = AlgorithmProfile::Cnsa2).unwrap_err();
+    assert_eq!(e, Error::AlgorithmNotAllowed);
+    // The same responder certificate signed with an ML-DSA-87 identifier: the algorithm passes, its Ed25519 key does not.
+    let mut resp = responder_cert("OCSP Responder");
+    resp.inner_alg = ob::alg(ML_DSA_87);
+    resp.outer_alg = ob::alg(ML_DSA_87);
+    let w2 = W {
+        resp: resp.build(),
+        ..world()
+    };
+    let mut d = Case::delegated(&w2);
+    d.sig_alg = ob::alg(ML_DSA_87);
+    let e = check(&w2, &d, |e| e.algorithm_profile = AlgorithmProfile::Cnsa2).unwrap_err();
+    assert_eq!(e, Error::KeyNotAllowed);
+}

@@ -735,6 +735,14 @@ impl<'r, 'a, 'c> Run<'r, 'a, 'c> {
         if bits.unused_bits() != 0 {
             return false;
         }
+        // The opt-in algorithm profile: the CRL's signature algorithm and its signer's key (RFC 9881 and the
+        // CNSA 2.0 draft §8: a CRL is signed like a certificate).
+        let profile = self.checker.inputs.algorithm_profile;
+        if profile.check_signature(&algorithm).is_err()
+            || profile.check_key(&signer.key.spki, false).is_err()
+        {
+            return false;
+        }
         let request = SignatureRequest {
             key: &signer.key,
             signature_algorithm: algorithm,

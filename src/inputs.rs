@@ -4,6 +4,7 @@
 
 use alloc::vec::Vec;
 
+use crate::algorithm_profile::AlgorithmProfile;
 use crate::anchor::TrustAnchor;
 use crate::basic;
 use crate::critical::{self, Position};
@@ -121,6 +122,10 @@ pub struct Inputs<'a> {
     /// Findings of the profile lint that the strict profile accepts anyway: neither refused nor reported. Only read
     /// when `strict_profile` is set. Empty by default.
     pub profile_waived: &'a [Finding],
+    /// Which signature algorithms and public keys the path, and the CRLs checked for it, may use. [`AlgorithmProfile::Any`]
+    /// by default; the CNSA 2.0 and CNSA 1.0 profiles refuse a path that uses anything else ([`Reason::AlgorithmNotAllowed`],
+    /// [`Reason::KeyNotAllowed`], [`Reason::Cnsa2Profile`], [`Step::Algorithm`]). Not part of RFC 5280 section 6.
+    pub algorithm_profile: AlgorithmProfile,
 }
 
 impl Inputs<'_> {
@@ -144,6 +149,7 @@ impl Inputs<'_> {
             teletex_mapping: TeletexMapping::Refuse,
             strict_profile: false,
             profile_waived: &[],
+            algorithm_profile: AlgorithmProfile::Any,
         }
     }
 

@@ -99,3 +99,5 @@ Every file under `docs/notes` is listed here (`tests/docs_sync.rs` fails otherwi
 | `pathbuild.md` | RFC 4158 path building (`src/path_build.rs`): what was read, the search, the order, the loop rule, the work budget, what it does not do |
 | `mutations-pathbuild.md` | the mutants run against path building, the CMS certs-only reader, the caIssuers fetching, the indirect CRL handling and the command line's use of the search, and what each did |
 | `mutations-profile-ta.md` | the mutants run against the strict profile mapping, the trust anchor formats and the second reader checker, and what each did |
+| `cnsa.md` | the algorithm profiles (`src/algorithm_profile.rs`): what CNSA 2.0 and CNSA 1.0 allow, where each rule was read, what the draft is and is not |
+| `mutations-cnsa.md` | the mutants run against the algorithm profile tests |

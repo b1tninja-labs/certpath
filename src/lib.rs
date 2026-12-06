@@ -118,6 +118,7 @@ extern crate alloc;
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
+pub mod algorithm_profile;
 pub mod anchor;
 pub mod basic;
 pub mod chain;
@@ -140,6 +141,7 @@ pub mod trust_anchor_info;
 pub mod usage;
 pub mod validity;
 
+pub use algorithm_profile::AlgorithmProfile;
 pub use anchor::TrustAnchor;
 pub use crl::{Assessment, Cause, CrlChecker, CrlInput, CrlSet};
 pub use inputs::{AnchorConstraints, Inputs, NameInputs, PathState, Purpose};

@@ -29,3 +29,16 @@ What the adapter test records about the answers, found by running it: a mapped E
 point is not on the curve is `Rejected` (the key cannot be used for a P-256 or P-384 scheme); the same identifier with
 SHA-256 over a P-384 key is `Unsupported` (a hash weaker than the curve, 190 Wycheproof vectors say the same with real
 points). The stand-in points of `adapter.rs` are on no curve; `wycheproof.rs` and `real.rs` carry the real ones.
+
+## ML-DSA (2026-12-06)
+
+Six more mutants of `extras/certpath-tlskit/src/lib.rs`, each applied alone, the tests of `extras/certpath-tlskit/tests/pq.rs` run with a 120 s cap, the file restored. All six killed.
+
+| Mutant | Killed by |
+|---|---|
+| `id-ml-dsa-65` names the `mldsa87` scheme | `ml_dsa_signatures_verify_through_the_adapter` |
+| `id-ml-dsa-87` names the `mldsa65` scheme | all three tests of `pq.rs` |
+| ML-DSA verified under the TLS 1.2 rules (`sigverify` answers `illegal_parameter`, so `Unsupported`) | all three |
+| a key of the wrong ML-DSA length answers `Unsupported` instead of `Rejected` | `ml_dsa_keys_that_cannot_be_used_are_refused_and_other_post_quantum_keys_are_unsupported` |
+| the key octets are taken one octet short (`bytes[1..]`) | all three |
+| every post-quantum key (an ML-KEM-1024 key included) is treated as an ML-DSA key | `ml_dsa_keys_that_cannot_be_used_are_refused_and_other_post_quantum_keys_are_unsupported` |

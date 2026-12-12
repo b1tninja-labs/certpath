@@ -107,6 +107,10 @@ jobs:
           path: tlskit
       - uses: actions/checkout@v4
         with:
+          repository: b1tninja-labs/cryptokit
+          path: cryptokit
+      - uses: actions/checkout@v4
+        with:
           repository: b1tninja-labs/pemkit
           path: pemkit
       - uses: dtolnay/rust-toolchain@stable
@@ -143,6 +147,10 @@ jobs:
         with:
           repository: b1tninja-labs/tlskit
           path: tlskit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/cryptokit
+          path: cryptokit
       - uses: actions/checkout@v4
         with:
           repository: b1tninja-labs/pemkit
@@ -183,6 +191,10 @@ jobs:
         with:
           repository: b1tninja-labs/tlskit
           path: tlskit
+      - uses: actions/checkout@v4
+        with:
+          repository: b1tninja-labs/cryptokit
+          path: cryptokit
       - uses: actions/checkout@v4
         with:
           repository: b1tninja-labs/pemkit

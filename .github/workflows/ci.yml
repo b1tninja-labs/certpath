@@ -82,9 +82,9 @@ jobs:
           repository: b1tninja-labs/berkit
           path: berkit
       - uses: dtolnay/rust-toolchain@1.85
-      - run: cargo build
+      - run: cargo +1.85 build
         working-directory: certpath
-      - run: cargo test
+      - run: cargo +1.85 test
         working-directory: certpath
   # The tlskit adapter and its real-signature tests: a separate package outside the core crate's dependency graph.
   extras:
@@ -188,9 +188,9 @@ jobs:
           repository: b1tninja-labs/pemkit
           path: pemkit
       - uses: dtolnay/rust-toolchain@1.85
-      - run: cargo build
+      - run: cargo +1.85 build
         working-directory: certpath/extras/certpath-tlskit
-      - run: cargo build
+      - run: cargo +1.85 build
         working-directory: certpath/extras/certpath-fetch
-      - run: cargo build --features https
+      - run: cargo +1.85 build --features https
         working-directory: certpath/extras/certpath-fetch

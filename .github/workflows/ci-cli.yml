@@ -75,7 +75,7 @@ jobs:
           repository: b1tninja-labs/pemkit
           path: pemkit
       - uses: dtolnay/rust-toolchain@1.85
-      - run: cargo build
+      - run: cargo +1.85 build
         working-directory: certpath/extras/certpath-cli
-      - run: cargo build --features fetch
+      - run: cargo +1.85 build --features fetch
         working-directory: certpath/extras/certpath-cli

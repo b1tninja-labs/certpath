@@ -116,5 +116,5 @@ cargo +1.85 build
 ```
 
 The siblings `x509kit` and `berkit` are checked out beside this repository, as `.github/workflows/ci.yml` does. The
-adapter and its real-signature tests: `cd extras/certpath-tlskit && cargo test` (needs `../tlskit` and
-`../cryptokit` beside this repository). Minimum supported Rust version: 1.85 (see `docs/msrv.md`). Contributing: `CONTRIBUTING.md`.
+adapter and its real-signature tests: `cd extras/certpath-tlskit && cargo test` (needs `../tlskit` beside this
+repository). Minimum supported Rust version: 1.85 (see `docs/msrv.md`). Contributing: `CONTRIBUTING.md`.

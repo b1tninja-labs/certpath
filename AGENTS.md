@@ -30,7 +30,7 @@ worktree), as `.github/workflows/ci.yml` lays them out:
     cargo +1.85 build            # the MSRV build
 
 The tlskit adapter and the real-signature tests are a separate package, `extras/certpath-tlskit` (it needs `../tlskit`
-beside this repository too, and `../cryptokit`, which `tlskit` depends on): run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`
+beside this repository too): run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`
 from that directory. The network half of revocation checking is another, `extras/certpath-fetch` (an HTTP/1.1 client over
 `std`, CRL and OCSP fetching, `fetch_and_check`; `docs/notes/fetch.md`): the same three commands, `RUSTDOCFLAGS="-D warnings"
 cargo doc --no-deps` and `cargo +1.85 build`, and the same again with `--features https` (tlskit over the same `TcpStream`).
